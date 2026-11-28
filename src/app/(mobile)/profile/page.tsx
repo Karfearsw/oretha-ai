@@ -16,6 +16,9 @@ import {
   LogOut,
   KeyRound,
   Loader2,
+  Monitor,
+  Moon,
+  Sun,
   Zap,
   X,
   ExternalLink,
@@ -23,7 +26,13 @@ import {
 import { Sheet } from "@/components/ui/Sheet";
 import { FileSheet } from "@/components/ui/FileSheet";
 import { Toggle } from "@/components/ui/Toggle";
+import { SegmentedControl, type SegmentItem } from "@/components/ui/SegmentedControl";
 import { applyGlassPreference, readGlassPreference } from "@/lib/glass";
+import {
+  applyThemePreference,
+  readThemePreference,
+  type ThemePreference,
+} from "@/lib/theme";
 import { Button } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Chip";
 import { useSessionUser } from "@/components/layout/AppShell";
@@ -39,6 +48,14 @@ const FILE_META: Record<string, { icon: typeof FileText; desc: string }> = {
 };
 
 const FILE_ORDER = ["IDENTITY.md", "SOUL.md", "USER.md", "RULES.md", "MEMORY.md"];
+
+// Appearance theme — System follows the device, Light/Dark force it.
+// Same SegmentedControl as the chat Work/Code switch.
+const THEME_ITEMS: SegmentItem<ThemePreference>[] = [
+  { value: "system", label: "System", icon: Monitor },
+  { value: "light", label: "Light", icon: Sun },
+  { value: "dark", label: "Dark", icon: Moon },
+];
 
 export default function ProfilePage() {
   const user = useSessionUser();
@@ -56,6 +73,12 @@ export default function ProfilePage() {
   const [liquidGlass, setLiquidGlass] = useState(true);
   useEffect(() => {
     setLiquidGlass(readGlassPreference());
+  }, []);
+
+  // Appearance theme (client-side preference, persisted like glass).
+  const [theme, setTheme] = useState<ThemePreference>("system");
+  useEffect(() => {
+    setTheme(readThemePreference());
   }, []);
 
   // BYOK LLM settings
@@ -354,6 +377,23 @@ export default function ProfilePage() {
         <h2 className="font-display text-[16px] font-bold text-cream">
           House rules
         </h2>
+        <p className="-mt-2 text-[12.5px] leading-snug text-clay">
+          How Oretha looks on this device.
+        </p>
+        <div className="flex flex-col gap-2">
+          <p className="text-[14.5px] font-semibold text-cream">
+            Appearance
+          </p>
+          <SegmentedControl
+            items={THEME_ITEMS}
+            value={theme}
+            onChange={(v) => {
+              setTheme(v);
+              applyThemePreference(v);
+            }}
+          />
+        </div>
+        <div className="h-px bg-white/6" />
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="text-[14.5px] font-semibold text-cream">
@@ -405,9 +445,7 @@ export default function ProfilePage() {
               Liquid glass
             </p>
             <p className="text-[12.5px] leading-snug text-clay">
-              {liquidGlass
-                ? "Frosted panels with a bright rim — on now."
-                : "Solid panels instead — same layout, calmer look."}
+              Frosted panels over the drifting gold &amp; violet field.
             </p>
           </div>
           <Toggle

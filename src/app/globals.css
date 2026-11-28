@@ -13,10 +13,12 @@
   --color-sheet: #1a1a1e;
   --color-bubble: #2a2a2f;
 
-  /* Accents */
-  --color-gold: #d4a24e;
+  /* Accents — gold #d4a017 / violet #7c5cff, the liquid-glass mockup
+     tokens (v0.3): the same values the style prompt and the fixed
+     mockup use, so the app and the mockup finally agree. */
+  --color-gold: #d4a017;
   --color-gold-strong: #b8863b;
-  --color-violet: #7c3aed;
+  --color-violet: #7c5cff;
   --color-violet-strong: #6d28d9;
 
   /* Text */
@@ -25,14 +27,14 @@
   --color-clay: #57534e;
 
   /* Status */
-  --color-running: #d4a24e;
+  --color-running: #d4a017;
   --color-complete: #34d399;
   --color-alert: #f87271;
   --color-idle: #57534e;
 
   /* Department tints */
-  --color-dept-eng: #7c3aed;
-  --color-dept-media: #d4a24e;
+  --color-dept-eng: #7c5cff;
+  --color-dept-media: #d4a017;
   --color-dept-ops: #34d399;
   --color-dept-realestate: #38bdf8;
 
@@ -53,6 +55,87 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
+
+  /* Liquid-glass material variables — dark is the default (the values
+     below). Light overrides live under html[data-theme="light"] and the
+     prefers-color-scheme media query further down. Ported verbatim from
+     the fixed liquid-glass mockup (v0.3). */
+  --glass-hi: rgba(42, 39, 31, 0.68);
+  --glass-lo: rgba(22, 21, 18, 0.48);
+  --glass-card: rgba(31, 29, 25, 0.78);
+  --glass-edge: rgba(255, 255, 255, 0.18);
+  --glass-shadow:
+    0 12px 34px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(255, 226, 150, 0.3),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.35);
+  --sheet-shadow:
+    0 -18px 50px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 226, 150, 0.25);
+  --solid: #171613;
+  --field-o: 0.34;
+  --field-veil: rgba(255, 255, 255, 0.07);
+}
+
+/* ── Light theme ──────────────────────────────────────────────
+   Cream canvas #f4eee0, same gold #d4a017 / violet #7c5cff accents,
+   frosted glass that stays readable. Applied when the user picks
+   Light in Settings → House rules, or picks System on a light OS.
+   Dark stays the default: no data-theme attribute + dark OS = the
+   :root values above. */
+html[data-theme="light"] {
+  color-scheme: light;
+  --color-canvas: #f4eee0;
+  --color-elevated: #fdfaf1;
+  --color-sheet: #fffdf6;
+  --color-bubble: #efe8d3;
+  --color-cream: #221d10;
+  --color-sand: rgba(34, 29, 16, 0.64);
+  --color-clay: rgba(34, 29, 16, 0.46);
+  --glass-hi: rgba(255, 253, 246, 0.85);
+  --glass-lo: rgba(255, 250, 238, 0.5);
+  --glass-card: rgba(255, 252, 244, 0.82);
+  --glass-edge: rgba(255, 255, 255, 0.85);
+  --glass-shadow:
+    0 12px 34px rgba(96, 74, 14, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 0 rgba(120, 96, 20, 0.14);
+  --sheet-shadow:
+    0 -18px 50px rgba(96, 74, 14, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --solid: #fdfaf1;
+  --field-o: 0.55;
+  --field-veil: rgba(255, 255, 255, 0.5);
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: light) {
+  html:not([data-theme]) {
+    color-scheme: light;
+    --color-canvas: #f4eee0;
+    --color-elevated: #fdfaf1;
+    --color-sheet: #fffdf6;
+    --color-bubble: #efe8d3;
+    --color-cream: #221d10;
+    --color-sand: rgba(34, 29, 16, 0.64);
+    --color-clay: rgba(34, 29, 16, 0.46);
+    --glass-hi: rgba(255, 253, 246, 0.85);
+    --glass-lo: rgba(255, 250, 238, 0.5);
+    --glass-card: rgba(255, 252, 244, 0.82);
+    --glass-edge: rgba(255, 255, 255, 0.85);
+    --glass-shadow:
+      0 12px 34px rgba(96, 74, 14, 0.16),
+      inset 0 1px 0 rgba(255, 255, 255, 0.95),
+      inset 0 -1px 0 rgba(120, 96, 20, 0.14);
+    --sheet-shadow:
+      0 -18px 50px rgba(96, 74, 14, 0.22),
+      inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    --solid: #fdfaf1;
+    --field-o: 0.55;
+    --field-veil: rgba(255, 255, 255, 0.5);
+  }
 }
 
 @layer base {
@@ -80,7 +163,7 @@
   }
 
   ::selection {
-    background: rgba(212, 162, 78, 0.35);
+    background: rgba(212, 160, 23, 0.35);
   }
 }
 
@@ -93,7 +176,7 @@
 }
 
 @utility oretha-glow {
-  filter: drop-shadow(0 0 6px rgba(124, 58, 237, 0.28));
+  filter: drop-shadow(0 0 6px rgba(124, 92, 255, 0.28));
 }
 
 @utility pad-safe-top {
@@ -253,19 +336,29 @@
    (1) a slowly drifting gradient field lives behind ALL content, so
    frost has something to show through; (2) .glass-card is real
    frosted glass now (translucent + blur 14px + stronger rim), with
-   the field dimmed enough that text never fights it. */
+   the field dimmed enough that text never fights it.
+   ── v0.3 (mockup match + light mode): glass values now come from
+   CSS variables (--glass-hi/lo/card/edge/shadow, --solid, --field-o)
+   with dark defaults at :root and light overrides under
+   html[data-theme="light"] / prefers-color-scheme: light — ported
+   verbatim from the fixed liquid-glass mockup. Accent tokens aligned
+   to the mockup: gold #d4a017, violet #7c5cff (was #d4a24e/#7c3aed).
+   The field is now four blobs (72s/96s/84s/64s) + top veil. Theme
+   choice (System/Light/Dark) lives in src/lib/theme.ts. */
 
 /* Drifting gradient field — lives behind all app content, mounted
    once in the root layout (<div class="glass-field">, first child of
-   <body>). Static layered radial gradients in the brand accents
-   (gold #d4a24e, violet #7c3aed, theme tokens) + two large soft blobs
-   that drift on transform only (compositor-cheap, no layout thrash).
+   <body>). Base is two radial gradients in the brand accents (gold
+   #d4a017, violet #7c5cff) over the canvas, a soft top veil, and four
+   large blurred blobs that drift on transform only (compositor-cheap,
+   no layout thrash) — 72s / 96s / 84s / 64s, same hues and motion in
+   both modes, only dimmer in dark (--field-o .34) than light (.55).
    The shell wrappers (AppShell, forge/dashboard/auth layouts, chat
    thread, boot) are transparent + positioned, so the field shows
    through; html already paints the flat canvas colour behind it.
    Hidden entirely when glass is off (body.no-glass) or the system
    asks for reduced transparency; frozen static when the system asks
-   for reduced motion. */
+   for reduced motion. Ported verbatim from the fixed mockup (v0.3). */
 .glass-field {
   position: fixed;
   inset: 0;
@@ -273,32 +366,55 @@
   pointer-events: none;
   overflow: hidden;
   background:
-    radial-gradient(58% 42% at 16% -4%, rgba(212, 162, 78, 0.16), rgba(212, 162, 78, 0) 70%),
-    radial-gradient(52% 38% at 88% 6%, rgba(124, 58, 237, 0.2), rgba(124, 58, 237, 0) 70%),
-    radial-gradient(70% 50% at 50% 112%, rgba(124, 58, 237, 0.12), rgba(124, 58, 237, 0) 70%),
-    radial-gradient(38% 28% at 78% 68%, rgba(212, 162, 78, 0.08), rgba(212, 162, 78, 0) 70%);
+    radial-gradient(90% 60% at 12% 0%, rgba(212, 160, 23, 0.16), rgba(212, 160, 23, 0) 60%),
+    radial-gradient(80% 55% at 88% 100%, rgba(124, 92, 255, 0.13), rgba(124, 92, 255, 0) 60%),
+    var(--color-canvas);
+}
+.glass-field::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(120% 90% at 50% 0%, var(--field-veil), rgba(255, 255, 255, 0) 55%);
+  pointer-events: none;
 }
 .glass-field i {
   position: absolute;
   display: block;
   border-radius: 9999px;
-  filter: blur(40px);
+  filter: blur(46px);
+  opacity: var(--field-o);
 }
-.glass-field i:first-child {
-  width: 70vmax;
-  height: 70vmax;
-  left: -25vmax;
-  top: -18vmax;
-  background: radial-gradient(circle, rgba(212, 162, 78, 0.2), rgba(212, 162, 78, 0) 65%);
+.glass-field i:nth-child(1) {
+  width: 56vmax;
+  height: 56vmax;
+  left: -18vmax;
+  top: -14vmax;
+  background: radial-gradient(circle, #f3cd6b, #d4a017 60%, rgba(212, 160, 23, 0) 70%);
   animation: glass-drift-a 72s ease-in-out infinite alternate;
 }
-.glass-field i:last-child {
-  width: 62vmax;
-  height: 62vmax;
-  right: -22vmax;
-  top: 22%;
-  background: radial-gradient(circle, rgba(124, 58, 237, 0.24), rgba(124, 58, 237, 0) 65%);
+.glass-field i:nth-child(2) {
+  width: 50vmax;
+  height: 50vmax;
+  right: -16vmax;
+  top: 30%;
+  background: radial-gradient(circle, #a58cff, #7c5cff 60%, rgba(124, 92, 255, 0) 70%);
   animation: glass-drift-b 96s ease-in-out infinite alternate;
+}
+.glass-field i:nth-child(3) {
+  width: 54vmax;
+  height: 54vmax;
+  left: 34%;
+  bottom: -24vmax;
+  background: radial-gradient(circle, #e9c766, #b8860b 60%, rgba(184, 134, 11, 0) 70%);
+  animation: glass-drift-c 84s ease-in-out infinite alternate;
+}
+.glass-field i:nth-child(4) {
+  width: 30vmax;
+  height: 30vmax;
+  right: 6%;
+  top: -8vmax;
+  background: radial-gradient(circle, #c4b0ff, #7c5cff 60%, rgba(124, 92, 255, 0) 70%);
+  animation: glass-drift-a 64s ease-in-out infinite alternate-reverse;
 }
 @keyframes glass-drift-a {
   from {
@@ -316,13 +432,21 @@
     transform: translate3d(-10vmax, -8vh, 0) scale(0.94);
   }
 }
+@keyframes glass-drift-c {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(9vmax, -6vh, 0) scale(1.08);
+  }
+}
 
 /* Floating chrome: bottom nav bar, FAB action pills, dialogs. */
 .glass {
   position: relative;
   isolation: isolate;
-  background: rgba(19, 19, 22, 0.94);
-  border: 1px solid rgba(245, 242, 234, 0.1);
+  background: var(--solid);
+  border: 1px solid var(--glass-edge);
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
 }
 .glass::after {
@@ -340,28 +464,23 @@
     ),
     linear-gradient(
       135deg,
-      rgba(212, 162, 78, 0.16) 0%,
+      rgba(212, 160, 23, 0.16) 0%,
       rgba(245, 242, 234, 0.05) 30%,
       rgba(245, 242, 234, 0) 58%
     );
 }
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
   .glass {
-    background: rgba(26, 26, 30, 0.55);
-    border-color: rgba(245, 242, 234, 0.14);
-    -webkit-backdrop-filter: blur(14px) saturate(150%) brightness(1.08);
-    backdrop-filter: blur(14px) saturate(150%) brightness(1.08);
-    box-shadow:
-      0 10px 28px rgba(0, 0, 0, 0.45),
-      inset 0 1px 1px rgba(245, 242, 234, 0.16),
-      inset 0 -1px 1px rgba(0, 0, 0, 0.35),
-      inset 1px 0 1px rgba(245, 242, 234, 0.06),
-      inset -1px 0 1px rgba(245, 242, 234, 0.06);
+    background: linear-gradient(135deg, var(--glass-hi), var(--glass-lo) 55%, var(--glass-lo));
+    border-color: var(--glass-edge);
+    -webkit-backdrop-filter: blur(14px) saturate(150%) brightness(1.06);
+    backdrop-filter: blur(14px) saturate(150%) brightness(1.06);
+    box-shadow: var(--glass-shadow);
   }
   .glass-dialog {
-    background: rgba(26, 26, 30, 0.82);
-    -webkit-backdrop-filter: blur(18px) saturate(150%) brightness(1.02);
-    backdrop-filter: blur(18px) saturate(150%) brightness(1.02);
+    background: var(--glass-card);
+    -webkit-backdrop-filter: blur(18px) saturate(160%) brightness(1.02);
+    backdrop-filter: blur(18px) saturate(160%) brightness(1.02);
   }
   .glass-card {
     -webkit-backdrop-filter: blur(14px) saturate(150%) brightness(1.06);
@@ -372,20 +491,17 @@
     backdrop-filter: blur(14px) saturate(150%) brightness(1.05);
   }
   .glass-toast {
-    background: rgba(10, 10, 11, 0.85);
+    background: var(--glass-card);
     -webkit-backdrop-filter: blur(12px) saturate(150%);
     backdrop-filter: blur(12px) saturate(150%);
-    box-shadow:
-      0 10px 28px rgba(0, 0, 0, 0.5),
-      inset 0 1px 1px rgba(245, 242, 234, 0.14),
-      inset 0 -1px 1px rgba(0, 0, 0, 0.35);
+    box-shadow: var(--glass-shadow);
   }
 }
 .glass-dialog {
-  background: rgba(26, 26, 30, 0.97);
+  background: var(--solid);
 }
 .glass-toast {
-  background: rgba(10, 10, 11, 0.96);
+  background: var(--solid);
 }
 
 /* Sticky bars (bottom nav, chat header): same frost, no border of
@@ -396,7 +512,7 @@
    context. */
 .glass-bar {
   isolation: isolate;
-  background: rgba(19, 19, 22, 0.92);
+  background: var(--solid);
 }
 .glass-bar::after {
   content: "";
@@ -406,39 +522,31 @@
   pointer-events: none;
   background: linear-gradient(
     135deg,
-    rgba(212, 162, 78, 0.1) 0%,
+    rgba(212, 160, 23, 0.1) 0%,
     rgba(245, 242, 234, 0.04) 30%,
     rgba(245, 242, 234, 0) 58%
   );
 }
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
   .glass-bar {
-    background: rgba(26, 26, 30, 0.55);
-    -webkit-backdrop-filter: blur(14px) saturate(150%) brightness(1.08);
-    backdrop-filter: blur(14px) saturate(150%) brightness(1.08);
+    background: linear-gradient(135deg, var(--glass-hi), var(--glass-lo) 55%, var(--glass-lo));
+    -webkit-backdrop-filter: blur(14px) saturate(150%) brightness(1.06);
+    backdrop-filter: blur(14px) saturate(150%) brightness(1.06);
     box-shadow: inset 0 1px 1px rgba(245, 242, 234, 0.12);
   }
 }
 
-/* Content surfaces get real frosted glass (v0.2): translucent enough
+/* Content surfaces get real frosted glass (v0.2, tokens v0.3): translucent enough
    for the drifting field to show through, blur 14px + saturate 150%,
    a stronger bright top rim and the same specular sheen as .glass.
-   Cream text on a ~0.75-alpha dark card over the dimmed field keeps
+   Cream text on a ~0.78-alpha dark card over the dimmed field keeps
    contrast well above 4.5:1 — near-opaque was the floor, not the
    target, and it read as flat solid on the live site. */
 .glass-card {
   position: relative;
   isolation: isolate;
-  background: linear-gradient(
-    180deg,
-    rgba(30, 30, 35, 0.78),
-    rgba(20, 20, 24, 0.72)
-  );
-  box-shadow:
-    0 12px 28px rgba(0, 0, 0, 0.35),
-    inset 0 1px 1px rgba(245, 242, 234, 0.24),
-    inset 0 -1px 1px rgba(0, 0, 0, 0.3),
-    inset 0 0 0 1px rgba(245, 242, 234, 0.08);
+  background: linear-gradient(150deg, var(--glass-card), var(--glass-lo));
+  box-shadow: var(--glass-shadow);
 }
 .glass-card::after {
   content: "";
@@ -455,7 +563,7 @@
     ),
     linear-gradient(
       135deg,
-      rgba(212, 162, 78, 0.12) 0%,
+      rgba(212, 160, 23, 0.12) 0%,
       rgba(245, 242, 234, 0.04) 30%,
       rgba(245, 242, 234, 0) 58%
     );
@@ -468,14 +576,14 @@
   isolation: isolate;
   background: linear-gradient(
     180deg,
-    rgba(212, 162, 78, 0.22),
-    rgba(212, 162, 78, 0.12)
+    rgba(212, 160, 23, 0.22),
+    rgba(212, 160, 23, 0.12)
   );
   box-shadow:
     0 12px 28px rgba(0, 0, 0, 0.35),
     inset 0 1px 1px rgba(245, 242, 234, 0.24),
     inset 0 -1px 1px rgba(0, 0, 0, 0.3),
-    inset 0 0 0 1px rgba(212, 162, 78, 0.25);
+    inset 0 0 0 1px rgba(212, 160, 23, 0.25);
 }
 body.no-glass .glass,
 body.no-glass .glass-bar,
@@ -485,12 +593,12 @@ body.no-glass .glass-toast {
   backdrop-filter: none !important;
 }
 body.no-glass .glass {
-  background: rgba(19, 19, 22, 0.97);
-  border-color: rgba(245, 242, 234, 0.14);
+  background: var(--solid);
+  border-color: var(--glass-edge);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
 }
 body.no-glass .glass-bar {
-  background: rgba(19, 19, 22, 0.97);
+  background: var(--solid);
   box-shadow: none;
 }
 body.no-glass .glass-dialog {
@@ -522,12 +630,12 @@ body.no-glass .glass-card-gold {
     backdrop-filter: none !important;
   }
   .glass {
-    background: rgba(19, 19, 22, 0.97) !important;
+    background: var(--solid) !important;
     border-color: rgba(245, 242, 234, 0.3) !important;
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35) !important;
   }
   .glass-bar {
-    background: rgba(19, 19, 22, 0.97) !important;
+    background: var(--solid) !important;
     box-shadow: none !important;
   }
   .glass-dialog {

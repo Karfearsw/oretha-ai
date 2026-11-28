@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Inter, Space_Grotesk, JetBrains_Mono } from "next/font/google";
 import { IOS_SPLASH_DEVICES, splashFile, splashFileLandscape, splashMedia } from "@/lib/iosDevices";
 import { GLASS_INIT_SCRIPT } from "@/lib/glass";
+import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
 const inter = Inter({
@@ -72,14 +73,19 @@ export default function RootLayout({
       className={`${inter.variable} ${spaceGrotesk.variable} ${jetbrains.variable}`}
     >
       <body>
-        {/* Liquid-glass preference, applied before first paint so a user
-            who turned glass off never sees a flash of frost. */}
+        {/* Appearance theme (System/Light/Dark) + liquid-glass
+            preference, applied before first paint so a user who picked
+            Light or turned glass off never sees a flash of the wrong
+            look. */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <script dangerouslySetInnerHTML={{ __html: GLASS_INIT_SCRIPT }} />
         {/* Drifting gradient field behind all app content — the frost
             has to have something to show through. Shell wrappers are
             transparent + positioned, so they paint above this layer;
             hidden entirely when glass is off (body.no-glass). */}
         <div aria-hidden="true" className="glass-field">
+          <i />
+          <i />
           <i />
           <i />
         </div>
