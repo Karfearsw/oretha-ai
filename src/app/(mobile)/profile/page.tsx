@@ -92,6 +92,7 @@ export default function ProfilePage() {
   const [keyProvider, setKeyProvider] = useState("meta");
   const [KeyValue, setKeyValue] = useState("");
   const [keyModel, setKeyModel] = useState("");
+  const [keyBaseUrl, setKeyBaseUrl] = useState("");
   const [keySaving, setKeySaving] = useState(false);
   const [keyNote, setKeyNote] = useState<string | null>(null);
 
@@ -200,9 +201,16 @@ export default function ProfilePage() {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          apiKey: KeyValue.trim(),
+          // Only send a key when one was typed — sending "" would wipe
+          // the stored key, which is what "Keep saved" must not do.
+          ...(KeyValue.trim() ? { apiKey: KeyValue.trim() } : {}),
           provider: keyProvider,
           model: keyModel.trim() || null,
+          // Ollama only: the deployed app can't reach localhost:11434,
+          // so a hosted URL goes here (blank keeps the local default).
+          ...(keyProvider === "ollama"
+            ? { baseUrl: keyBaseUrl.trim() || null }
+            : {}),
         }),
       });
       const d = await r.json().catch(() => null);
@@ -635,6 +643,25 @@ export default function ProfilePage() {
               className="w-full rounded-[14px] border border-white/10 bg-canvas p-3.5 font-mono text-[13.5px] text-cream outline-none placeholder:text-clay"
             />
           </div>
+
+          {keyProvider === "ollama" && (
+            <div className="flex flex-col gap-2">
+              <label className="text-[12px] font-semibold uppercase tracking-wide text-clay">
+                Base URL (optional)
+              </label>
+              <input
+                value={keyBaseUrl}
+                onChange={(e) => setKeyBaseUrl(e.target.value)}
+                placeholder="https://your-hosted-ollama.example.com/v1"
+                className="w-full rounded-[14px] border border-white/10 bg-canvas p-3.5 font-mono text-[13.5px] text-cream outline-none placeholder:text-clay"
+              />
+              <p className="text-[12px] leading-snug text-clay">
+                On the deployed app the default http://localhost:11434
+                isn&apos;t reachable — paste a hosted Ollama URL. Leave
+                blank to keep the local default for development.
+              </p>
+            </div>
+          )}
 
           <div className="flex gap-2">
             <Button
