@@ -4,12 +4,26 @@
  * synced (assigned issues / review-requested PRs) onto the Task Board
  * as idempotent rows (unique per user + remoteKey).
  *
+ * Slice 2 adds key-connectable rows for Telnyx, Discord, Stripe,
+ * HubSpot, n8n, Vercel, and Neon — each live-validated against the
+ * provider's real API at connect time, keys encrypted at rest the
+ * same way. These seven have no task-board sync yet (syncConnector
+ * reports sync_not_supported for them instead of failing loudly);
+ * their value is a verified, stored credential the app can call on.
+ *
+ * n8n needs two facts (instance URL + API key) but the connect flow
+ * takes one pasted value, so its key is a composite:
+ *   https://<instance-host>|<api-key>
+ * The validator splits it, validates the key against
+ * <instance>/api/v1/workflows, and stores only the host in meta.
+ *
  * Email is special: "connected" means the user's AgentMail mailbox
  * exists — state derives from the Mailbox table, no token here.
  *
- * Social/drive connectors (tiktok, youtube, instagram, drive) require
- * per-app OAuth; they are catalog entries with available=false until an
- * Oretha OAuth app exists for them.
+ * Social/drive/Google connectors (drive, tiktok, youtube, instagram,
+ * gmail, gcalendar) and GitHub OAuth require a per-app OAuth flow;
+ * they are catalog entries with available=false until an Oretha OAuth
+ * app exists for them. Never fake a connection.
  */
 
 import { prisma } from "@/lib/prisma";
@@ -21,6 +35,24 @@ const GITHUB_API = (
 const LINEAR_API = (
   process.env.LINEAR_API_BASE ?? "https://api.linear.app/graphql"
 ).replace(/\/+$/, "");
+const DISCORD_API = (
+  process.env.DISCORD_API_BASE ?? "https://discord.com/api/v10"
+).replace(/\/+$/, "");
+const STRIPE_API = (
+  process.env.STRIPE_API_BASE ?? "https://api.stripe.com"
+).replace(/\/+$/, "");
+const VERCEL_API = (
+  process.env.VERCEL_API_BASE ?? "https://api.vercel.com"
+).replace(/\/+$/, "");
+const HUBSPOT_API = (
+  process.env.HUBSPOT_API_BASE ?? "https://api.hubapi.com"
+).replace(/\/+$/, "");
+const TELNYX_API = (
+  process.env.TELNYX_API_BASE ?? "https://api.telnyx.com/v2"
+).replace(/\/+$/, "");
+const NEON_API = (
+  process.env.NEON_API_BASE ?? "https://console.neon.tech/api/v2"
+).replace(/\/+$/, "");
 
 export type ConnectorKind =
   | "github"
@@ -29,7 +61,17 @@ export type ConnectorKind =
   | "drive"
   | "tiktok"
   | "youtube"
-  | "instagram";
+  | "instagram"
+  | "telnyx"
+  | "discord"
+  | "stripe"
+  | "hubspot"
+  | "n8n"
+  | "vercel"
+  | "neon"
+  | "gmail"
+  | "gcalendar"
+  | "github-oauth";
 
 export interface ConnectorCatalogEntry {
   id: ConnectorKind;
@@ -61,6 +103,72 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     oauthOnly: false,
     keyHint: "lin_api_… key",
     keyUrl: "https://linear.app/settings/api",
+  },
+  {
+    id: "telnyx",
+    name: "Telnyx",
+    desc: "Calls, SMS + numbers (voice & messaging)",
+    keyConnectable: true,
+    oauthOnly: false,
+    keyHint: "Telnyx API key from Mission Control Portal",
+    keyUrl:
+      "https://developers.telnyx.com/docs/development/api-fundamentals/first-api-request",
+  },
+  {
+    id: "discord",
+    name: "Discord",
+    desc: "Bot alerts + server updates",
+    keyConnectable: true,
+    oauthOnly: false,
+    keyHint: "Discord bot token (Bot page in the Developer Portal)",
+    keyUrl: "https://discord.com/developers/applications",
+  },
+  {
+    id: "stripe",
+    name: "Stripe",
+    desc: "Payments, invoices + payouts",
+    keyConnectable: true,
+    oauthOnly: false,
+    keyHint: "sk_live_… secret key (or rk_live_… restricted key)",
+    keyUrl: "https://dashboard.stripe.com/apikeys",
+  },
+  {
+    id: "hubspot",
+    name: "HubSpot",
+    desc: "Contacts, companies + deals",
+    keyConnectable: true,
+    oauthOnly: false,
+    keyHint: "pat-na1-… private app token (needs crm.objects.contacts.read)",
+    keyUrl:
+      "https://developers.hubspot.com/docs/guides/apps/private-apps/overview",
+  },
+  {
+    id: "n8n",
+    name: "n8n",
+    desc: "Workflow runs + automations",
+    keyConnectable: true,
+    oauthOnly: false,
+    keyHint:
+      "https://your-name.app.n8n.cloud|n8n_api_… (instance URL + API key)",
+    keyUrl: "https://docs.n8n.io/api/authentication/",
+  },
+  {
+    id: "vercel",
+    name: "Vercel",
+    desc: "Deployments + projects",
+    keyConnectable: true,
+    oauthOnly: false,
+    keyHint: "Vercel personal access token",
+    keyUrl: "https://vercel.com/account/tokens",
+  },
+  {
+    id: "neon",
+    name: "Neon",
+    desc: "Postgres projects + branches",
+    keyConnectable: true,
+    oauthOnly: false,
+    keyHint: "Neon API key (Account settings → API keys)",
+    keyUrl: "https://console.neon.tech",
   },
   {
     id: "email",
@@ -97,6 +205,27 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     keyConnectable: false,
     oauthOnly: true,
   },
+  {
+    id: "gmail",
+    name: "Gmail",
+    desc: "Gmail inbox + sending (needs Oretha OAuth app)",
+    keyConnectable: false,
+    oauthOnly: true,
+  },
+  {
+    id: "gcalendar",
+    name: "Google Calendar",
+    desc: "Calendar events (needs Oretha OAuth app)",
+    keyConnectable: false,
+    oauthOnly: true,
+  },
+  {
+    id: "github-oauth",
+    name: "GitHub (OAuth)",
+    desc: "GitHub via OAuth sign-in, no token paste (needs Oretha OAuth app)",
+    keyConnectable: false,
+    oauthOnly: true,
+  },
 ];
 
 /* ── Live validators ─────────────────────────────────────────────────── */
@@ -116,6 +245,13 @@ export async function validateConnector(
 ): Promise<ValidateOk | ValidateFail> {
   if (kind === "github") return validateGithub(apiKey);
   if (kind === "linear") return validateLinear(apiKey);
+  if (kind === "discord") return validateDiscord(apiKey);
+  if (kind === "stripe") return validateStripe(apiKey);
+  if (kind === "vercel") return validateVercel(apiKey);
+  if (kind === "hubspot") return validateHubspot(apiKey);
+  if (kind === "n8n") return validateN8n(apiKey);
+  if (kind === "telnyx") return validateTelnyx(apiKey);
+  if (kind === "neon") return validateNeon(apiKey);
   return { ok: false, error: "This connector does not take a key." };
 }
 
@@ -171,6 +307,265 @@ async function validateLinear(key: string): Promise<ValidateOk | ValidateFail> {
   }
 }
 
+/* ── Slice 2 validators ───────────────────────────────────────────────
+ * Each one calls the provider's real API with the pasted key and only
+ * succeeds on a real authenticated response. Doc sources (verified
+ * 2026-11-29):
+ * - Discord: GET /users/@me, "Authorization: Bot <token>" —
+ *   docs.discord.com/developers/reference
+ * - Stripe: GET /v1/account, "Authorization: Bearer <key>" —
+ *   docs.stripe.com/api/authentication
+ * - Vercel: GET /v2/user, "Authorization: Bearer <token>" —
+ *   vercel.com/docs/rest-api
+ * - HubSpot: GET /crm/v3/objects/contacts?limit=1, "Authorization:
+ *   Bearer <private-app-token>" — developers.hubspot.com/docs/guides/
+ *   apps/private-apps/overview (needs crm.objects.contacts.read)
+ * - n8n: GET <instance>/api/v1/workflows?limit=1, header
+ *   "X-N8N-API-KEY: <key>" — docs.n8n.io/api/authentication
+ * - Telnyx: GET /v2/balance, "Authorization: Bearer <key>" —
+ *   developers.telnyx.com/docs/development/api-fundamentals/
+ *   first-api-request (their recommended first auth check)
+ * - Neon: GET /projects, "Authorization: Bearer <key>" —
+ *   neon.com/docs (Get started with the Neon API)
+ */
+
+async function validateDiscord(
+  token: string,
+): Promise<ValidateOk | ValidateFail> {
+  // Tolerate a pasted "Bot <token>" value — the header adds the prefix.
+  const clean = token.replace(/^Bot\s+/i, "").trim();
+  try {
+    const res = await fetch(`${DISCORD_API}/users/@me`, {
+      headers: {
+        authorization: `Bot ${clean}`,
+        "user-agent": "OrethaAI",
+      },
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (res.status === 401)
+      return { ok: false, error: "Discord rejected that bot token — check it and try again." };
+    if (!res.ok)
+      return { ok: false, error: `Discord error ${res.status} — try again shortly.` };
+    const u = (await res.json()) as {
+      id?: string;
+      username?: string;
+      global_name?: string | null;
+    };
+    if (!u.id || !u.username)
+      return { ok: false, error: "Unexpected Discord response." };
+    return {
+      ok: true,
+      meta: { username: u.username, name: u.global_name ?? null, id: u.id },
+    };
+  } catch {
+    return { ok: false, error: "Couldn't reach Discord — check your connection." };
+  }
+}
+
+async function validateStripe(
+  key: string,
+): Promise<ValidateOk | ValidateFail> {
+  try {
+    const res = await fetch(`${STRIPE_API}/v1/account`, {
+      headers: {
+        authorization: `Bearer ${key.trim()}`,
+      },
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (res.status === 401)
+      return { ok: false, error: "Stripe rejected that key — check it and try again." };
+    if (!res.ok)
+      return { ok: false, error: `Stripe error ${res.status} — try again shortly.` };
+    const a = (await res.json()) as {
+      id?: string;
+      email?: string | null;
+      business_profile?: { name?: string | null };
+      livemode?: boolean;
+    };
+    if (!a.id) return { ok: false, error: "Unexpected Stripe response." };
+    return {
+      ok: true,
+      meta: {
+        accountId: a.id,
+        name: a.business_profile?.name ?? a.email ?? null,
+        livemode: a.livemode ?? null,
+      },
+    };
+  } catch {
+    return { ok: false, error: "Couldn't reach Stripe — check your connection." };
+  }
+}
+
+async function validateVercel(
+  token: string,
+): Promise<ValidateOk | ValidateFail> {
+  try {
+    const res = await fetch(`${VERCEL_API}/v2/user`, {
+      headers: {
+        authorization: `Bearer ${token.trim()}`,
+      },
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (res.status === 401 || res.status === 403)
+      return { ok: false, error: "Vercel rejected that token — check it and try again." };
+    if (!res.ok)
+      return { ok: false, error: `Vercel error ${res.status} — try again shortly.` };
+    const j = (await res.json()) as {
+      user?: { id?: string; username?: string; email?: string; name?: string };
+    };
+    const u = j.user;
+    if (!u?.id) return { ok: false, error: "Unexpected Vercel response." };
+    return {
+      ok: true,
+      meta: { username: u.username ?? null, email: u.email ?? null, name: u.name ?? null },
+    };
+  } catch {
+    return { ok: false, error: "Couldn't reach Vercel — check your connection." };
+  }
+}
+
+async function validateHubspot(
+  token: string,
+): Promise<ValidateOk | ValidateFail> {
+  try {
+    const res = await fetch(`${HUBSPOT_API}/crm/v3/objects/contacts?limit=1`, {
+      headers: {
+        authorization: `Bearer ${token.trim()}`,
+        accept: "application/json",
+      },
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (res.status === 401)
+      return { ok: false, error: "HubSpot rejected that token — check it and try again." };
+    if (res.status === 403)
+      return {
+        ok: false,
+        error:
+          "That token is valid, but its private app is missing the crm.objects.contacts.read scope — add the scope and try again.",
+      };
+    if (!res.ok)
+      return { ok: false, error: `HubSpot error ${res.status} — try again shortly.` };
+    const j = (await res.json()) as { total?: number };
+    return { ok: true, meta: { totalContacts: j.total ?? null } };
+  } catch {
+    return { ok: false, error: "Couldn't reach HubSpot — check your connection." };
+  }
+}
+
+async function validateN8n(
+  composite: string,
+): Promise<ValidateOk | ValidateFail> {
+  // n8n has no central API host — the pasted value carries both facts:
+  // "<instance-url>|<api-key>", e.g. https://name.app.n8n.cloud|n8n_api_…
+  const sep = composite.indexOf("|");
+  if (sep <= 0)
+    return {
+      ok: false,
+      error:
+        "Paste your instance URL and API key together, like https://your-name.app.n8n.cloud|n8n_api_…",
+    };
+  let base = composite.slice(0, sep).trim().replace(/\/+$/, "");
+  const key = composite.slice(sep + 1).trim();
+  base = base.replace(/\/api\/v1$/i, "");
+  if (!/^https?:\/\/[^/]+$/i.test(base) || !key)
+    return {
+      ok: false,
+      error:
+        "That doesn't look like an n8n instance URL + key — use https://your-name.app.n8n.cloud|n8n_api_…",
+    };
+  try {
+    const res = await fetch(`${base}/api/v1/workflows?limit=1`, {
+      headers: {
+        "x-n8n-api-key": key,
+        accept: "application/json",
+      },
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (res.status === 401)
+      return { ok: false, error: "n8n rejected that API key — check it and try again." };
+    if (res.status === 403)
+      return {
+        ok: false,
+        error:
+          "That key is valid, but it lacks the workflow:read scope — add the scope in Settings → n8n API and try again.",
+      };
+    if (!res.ok)
+      return { ok: false, error: `n8n error ${res.status} — try again shortly.` };
+    const j = (await res.json()) as { data?: unknown[] };
+    if (!Array.isArray(j.data))
+      return { ok: false, error: "Unexpected n8n response." };
+    return { ok: true, meta: { instance: base } };
+  } catch {
+    return {
+      ok: false,
+      error: "Couldn't reach that n8n instance — check the URL and your connection.",
+    };
+  }
+}
+
+async function validateTelnyx(
+  key: string,
+): Promise<ValidateOk | ValidateFail> {
+  try {
+    const res = await fetch(`${TELNYX_API}/balance`, {
+      headers: {
+        authorization: `Bearer ${key.trim()}`,
+        accept: "application/json",
+      },
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (res.status === 401)
+      return { ok: false, error: "Telnyx rejected that key — check it and try again." };
+    if (res.status === 403)
+      return {
+        ok: false,
+        error:
+          "That key is valid, but it can't read the account balance — check the key's permissions.",
+      };
+    if (!res.ok)
+      return { ok: false, error: `Telnyx error ${res.status} — try again shortly.` };
+    const j = (await res.json()) as {
+      data?: { balance?: string; available_credit?: string; currency?: string };
+    };
+    const d = j.data;
+    if (!d) return { ok: false, error: "Unexpected Telnyx response." };
+    return {
+      ok: true,
+      meta: {
+        balance: d.balance ?? null,
+        availableCredit: d.available_credit ?? null,
+        currency: d.currency ?? null,
+      },
+    };
+  } catch {
+    return { ok: false, error: "Couldn't reach Telnyx — check your connection." };
+  }
+}
+
+async function validateNeon(
+  key: string,
+): Promise<ValidateOk | ValidateFail> {
+  try {
+    const res = await fetch(`${NEON_API}/projects`, {
+      headers: {
+        authorization: `Bearer ${key.trim()}`,
+        accept: "application/json",
+      },
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (res.status === 401)
+      return { ok: false, error: "Neon rejected that key — check it and try again." };
+    if (!res.ok)
+      return { ok: false, error: `Neon error ${res.status} — try again shortly.` };
+    const j = (await res.json()) as { projects?: unknown[] };
+    if (!Array.isArray(j.projects))
+      return { ok: false, error: "Unexpected Neon response." };
+    return { ok: true, meta: { projectCount: j.projects.length } };
+  } catch {
+    return { ok: false, error: "Couldn't reach Neon — check your connection." };
+  }
+}
+
 /* ── Fetchers: remote items → normalized sync candidates ────────────── */
 
 export interface RemoteWorkItem {
@@ -181,6 +576,10 @@ export interface RemoteWorkItem {
   priority: "high" | "med" | "low";
   meta: string;
 }
+
+/** Only GitHub + Linear pull work items onto the task board. The Slice 2
+ * connectors validate and store a key but have no sync yet. */
+const SYNCABLE_KINDS = new Set<ConnectorKind>(["github", "linear"]);
 
 export async function fetchWorkItems(
   kind: ConnectorKind,
@@ -324,6 +723,12 @@ export async function syncConnector(
     where: { userId_kind: { userId, kind } },
   });
   if (!conn) return { ok: false, items: 0, created: 0, error: "not_connected" };
+
+  // No work-item fetcher for this kind (Slice 2 connectors): say so
+  // plainly instead of writing a sync-error row on every scheduler run.
+  if (!SYNCABLE_KINDS.has(kind)) {
+    return { ok: false, items: 0, created: 0, error: "sync_not_supported" };
+  }
 
   const apiKey = decryptSecret({
     apiKeyCipher: conn.tokenCipher,
