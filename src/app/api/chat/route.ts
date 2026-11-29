@@ -19,7 +19,12 @@ const MAX_TOOL_TURNS = 3;
  * Persists both sides, streams the reply as plain text. Tool calling
  * follows the Meta cookbook loop: on finish_reason="tool_calls", run
  * each call, append the assistant message + one `tool` message per
- * tool_call_id, and continue — max MAX_TOOL_TURNS turns. */
+ * tool_call_id, and continue — max MAX_TOOL_TURNS turns.
+ *
+ * Model calls go through the shared layer in src/lib/llm.ts
+ * (streamChatWithTools / chatComplete with override-aware chain
+ * resolution) — the same layer behind POST /api/model/chat. This
+ * route adds thread persistence + the tool loop on top of it. */
 export async function POST(req: Request) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });

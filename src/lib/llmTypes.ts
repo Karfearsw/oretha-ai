@@ -34,10 +34,24 @@ export const PROVIDER_DEFAULTS: Record<
     baseUrl: "https://api.mistral.ai/v1",
     model: "mistral-small-latest",
   },
-  "github-models": {
-    baseUrl: "https://models.github.ai/inference",
-    model: "openai/gpt-4o",
+  /* Gemini via Google's OpenAI-compatible endpoint
+   * (ai.google.dev/gemini-api/docs/openai, read Nov 29, 2026).
+   * Default model is the one in every current docs sample:
+   * gemini-4-hydrogen. gemini-2.5-flash/pro are deprecated and
+   * auto-route away on Dec 1, 2026 (Gemini API changelog, Nov 2,
+   * 2026), so they must not be the default. No new wire format
+   * needed — the OpenAI-compatible builder covers chat completions,
+   * streaming, function calling, and GET /models (Bearer auth). */
+  gemini: {
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+    model: "gemini-4-hydrogen",
   },
+  /* github-models REMOVED 2026-11-29: GitHub Models was fully retired
+   * July 30, 2026 — playground, catalog, inference API, and BYOK are
+   * no longer available to any customer (docs.github.com/en/github-models).
+   * A stored github-models BYOK key now falls back to the OpenAI
+   * defaults in configFor and will fail as invalid_key; re-save the
+   * key under a live provider. */
   ollama: { baseUrl: "http://localhost:11434/v1", model: "llama3.3" },
 };
 

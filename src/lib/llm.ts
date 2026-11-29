@@ -102,6 +102,57 @@ async function chainForUser(userId?: string | null): Promise<ProviderConfig[]> {
   return [userCfg, ...env];
 }
 
+/** Per-call provider/model override (POST /api/model/chat). */
+export interface LlmOverride {
+  provider?: string;
+  model?: string;
+}
+
+/**
+ * Resolve the chain for one call, applying a provider/model override.
+ * A requested provider must have a key in the chain (the user's BYOK
+ * key or an env key) — otherwise the call cannot run on it and the
+ * caller gets PROVIDER_UNAVAILABLE instead of a silent fallback to a
+ * different provider. A model-only override applies to the chain
+ * primary. The key itself is never exposed — only the resolved
+ * config, server-side.
+ */
+async function chainForRequest(
+  userId: string | null | undefined,
+  override?: LlmOverride,
+): Promise<ProviderConfig[]> {
+  const base = await chainForUser(userId);
+  if (!override?.provider && !override?.model) return base;
+  if (base.length === 0) return base;
+
+  if (override.provider) {
+    const match = base.find((c) => c.provider === override.provider);
+    if (!match) throw new Error("PROVIDER_UNAVAILABLE");
+    const overridden = configFor(
+      match.provider,
+      match.apiKey,
+      override.model ?? match.model,
+      match.baseUrl,
+    );
+    return [overridden, ...base.filter((c) => c !== match)];
+  }
+
+  const [first, ...rest] = base;
+  return [
+    configFor(first.provider, first.apiKey, override.model, first.baseUrl),
+    ...rest,
+  ];
+}
+
+/** The config that will actually serve a call (first of the chain). */
+export async function resolveModelConfig(
+  userId: string | null | undefined,
+  override?: LlmOverride,
+): Promise<ProviderConfig | null> {
+  const chain = await chainForRequest(userId, override);
+  return chain[0] ?? null;
+}
+
 export function llmConfigured(): boolean {
   return chain().length > 0;
 }
@@ -387,9 +438,12 @@ async function* consumeSseEvents(
 export async function* streamChatWithTools(
   messages: LlmMessage[],
   tools?: ToolSpec[],
-  opts?: { userId?: string | null },
+  opts?: { userId?: string | null; provider?: string; model?: string },
 ): AsyncGenerator<StreamEvent> {
-  const providers = await chainForUser(opts?.userId);
+  const providers = await chainForRequest(opts?.userId, {
+    provider: opts?.provider,
+    model: opts?.model,
+  });
   if (providers.length === 0) throw new Error("LLM_NOT_CONFIGURED");
 
   let lastError: unknown = null;
@@ -443,8 +497,9 @@ export async function* streamChatWithTools(
 /** Text-only convenience wrapper over streamChatWithTools. */
 export async function* streamChat(
   messages: LlmMessage[],
+  opts?: { userId?: string | null; provider?: string; model?: string },
 ): AsyncGenerator<string> {
-  for await (const ev of streamChatWithTools(messages)) {
+  for await (const ev of streamChatWithTools(messages, undefined, opts)) {
     if (ev.type === "text") yield ev.delta;
   }
 }
@@ -456,9 +511,14 @@ export async function chatComplete(
     maxTokens?: number;
     temperature?: number;
     userId?: string | null;
+    provider?: string;
+    model?: string;
   },
 ): Promise<string> {
-  const providers = await chainForUser(opts?.userId);
+  const providers = await chainForRequest(opts?.userId, {
+    provider: opts?.provider,
+    model: opts?.model,
+  });
   if (providers.length === 0) throw new Error("LLM_NOT_CONFIGURED");
   const maxTokens = opts?.maxTokens ?? 1024;
   const temperature = opts?.temperature ?? 0.2;

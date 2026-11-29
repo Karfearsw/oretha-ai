@@ -13,7 +13,9 @@ import { notifyOperator } from "@/lib/operatorAlert";
  * the server-side provider keys (GET {baseUrl}/models, no completion
  * cost) and reports alerting state. A probe that finds billing trouble
  * pages the operator. Anthropic has no list endpoint, so it reports
- * probe: "unsupported" instead of spending a completion. */
+ * probe: "unsupported" instead of spending a completion. The probe
+ * also covers the signed-in user's BYOK key when one is stored —
+ * reported with source "user", never paged. */
 export async function GET(req: Request) {
   const session = await getSessionUser();
   const info = llmChainInfo();
@@ -23,7 +25,9 @@ export async function GET(req: Request) {
 
   const usingUserKey = Boolean(userSettings?.hasKey);
   const probe = new URL(req.url).searchParams.get("probe") === "1";
-  const billing = probe ? await probeProviderBilling() : null;
+  const billing = probe
+    ? await probeProviderBilling(session?.id ?? null)
+    : null;
 
   return NextResponse.json({
     configured: info.configured || usingUserKey,
