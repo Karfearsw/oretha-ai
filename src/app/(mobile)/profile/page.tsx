@@ -121,6 +121,51 @@ export default function ProfilePage() {
   const [connBusy, setConnBusy] = useState(false);
   const [connError, setConnError] = useState<string | null>(null);
 
+  // Slice 3 — provider + connector health display.
+  interface ProviderHealthRow {
+    provider: string;
+    model: string | null;
+    source: "user" | "server" | "none";
+    probe: string | null;
+  }
+  const PROVIDER_DISPLAY: Record<string, string> = {
+    meta: "Meta",
+    openai: "OpenAI",
+    anthropic: "Anthropic",
+    groq: "Groq",
+    openrouter: "OpenRouter",
+    cerebras: "Cerebras",
+    mistral: "Mistral",
+    gemini: "Gemini",
+    ollama: "Ollama",
+  };
+  const [providerHealth, setProviderHealth] = useState<ProviderHealthRow[]>([]);
+  const [healthChecking, setHealthChecking] = useState(false);
+  const [healthCheckedAt, setHealthCheckedAt] = useState<string | null>(null);
+  // Per-connector re-verify state (Slice 3): checking / checked-OK / error text.
+  const [connChecking, setConnChecking] = useState<Record<string, boolean>>({});
+  const [connCheckedOk, setConnCheckedOk] = useState<Record<string, boolean>>({});
+  const [connCheckError, setConnCheckError] = useState<Record<string, string>>({});
+
+  function probeChip(probe: string | null) {
+    switch (probe) {
+      case "ok":
+        return <Chip tone="complete">Healthy</Chip>;
+      case "billing":
+        return <Chip tone="alert">Billing issue</Chip>;
+      case "invalid_key":
+        return <Chip tone="alert">Key rejected</Chip>;
+      case "unavailable":
+        return <Chip tone="neutral">Unreachable</Chip>;
+      case "unsupported":
+        return <Chip tone="neutral">Can&apos;t check</Chip>;
+      case "unknown":
+        return <Chip tone="neutral">Unknown</Chip>;
+      default:
+        return null;
+    }
+  }
+
   const agentName = user?.agentName || "Oretha";
   const first = (user?.name ?? "friend").split(" ")[0];
 
@@ -163,6 +208,12 @@ export default function ProfilePage() {
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (Array.isArray(d?.connectors)) setConnectors(d.connectors);
+      })
+      .catch(() => {});
+    fetch("/api/llm-status")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (Array.isArray(d?.providers)) setProviderHealth(d.providers);
       })
       .catch(() => {});
   }, []);
@@ -257,6 +308,7 @@ export default function ProfilePage() {
       }
       // Connected — sync right away so work lands on the board.
       await fetch("/api/connectors/sync", { method: "POST" }).catch(() => {});
+      clearConnVerify(connKind);
       const fresh = await fetch("/api/connectors").then((x) => x.json()).catch(() => null);
       if (Array.isArray(fresh?.connectors)) setConnectors(fresh.connectors);
       setConnOpen(false);
@@ -267,8 +319,77 @@ export default function ProfilePage() {
     }
   }
 
+  // Slice 3: live provider health — explicit check, not on every visit
+  // (the probe calls each configured provider; probing is explicit
+  // everywhere else in the app too). No completions are spent.
+  async function checkProviderHealth() {
+    if (healthChecking) return;
+    setHealthChecking(true);
+    try {
+      const d = await fetch("/api/llm-status?probe=1")
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null);
+      if (Array.isArray(d?.providers)) {
+        setProviderHealth(d.providers);
+        setHealthCheckedAt(
+          new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
+        );
+      }
+    } finally {
+      setHealthChecking(false);
+    }
+  }
+
+  // Slice 3: re-verify one stored connector key live, server-side.
+  async function verifyConnector(kind: string) {
+    setConnChecking((v) => ({ ...v, [kind]: true }));
+    setConnCheckError((v) => {
+      const n = { ...v };
+      delete n[kind];
+      return n;
+    });
+    setConnCheckedOk((v) => {
+      const n = { ...v };
+      delete n[kind];
+      return n;
+    });
+    try {
+      const d = await fetch("/api/connectors", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind }),
+      })
+        .then((r) => r.json().catch(() => null))
+        .catch(() => null);
+      if (d?.ok) {
+        setConnCheckedOk((v) => ({ ...v, [kind]: true }));
+      } else {
+        setConnCheckError((v) => ({
+          ...v,
+          [kind]: d?.error ?? "Check failed — try again.",
+        }));
+      }
+    } finally {
+      setConnChecking((v) => ({ ...v, [kind]: false }));
+    }
+  }
+
+  function clearConnVerify(kind: string) {
+    setConnCheckedOk((v) => {
+      const n = { ...v };
+      delete n[kind];
+      return n;
+    });
+    setConnCheckError((v) => {
+      const n = { ...v };
+      delete n[kind];
+      return n;
+    });
+  }
+
   async function disconnectConnector(kind: string) {
     await fetch(`/api/connectors?kind=${kind}`, { method: "DELETE" });
+    clearConnVerify(kind);
     const fresh = await fetch("/api/connectors").then((x) => x.json()).catch(() => null);
     if (Array.isArray(fresh?.connectors)) setConnectors(fresh.connectors);
   }
@@ -495,6 +616,60 @@ export default function ProfilePage() {
             {keyNote}
           </p>
         )}
+        {providerHealth.length > 0 && (
+          <div className="flex flex-col gap-2 rounded-[16px] border border-white/8 bg-elevated p-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[14px] font-semibold text-cream">Providers</p>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={checkProviderHealth}
+                disabled={healthChecking}
+              >
+                {healthChecking ? "Checking…" : "Check health"}
+              </Button>
+            </div>
+            <p className="-mt-1 text-[12px] leading-snug text-clay">
+              Every model provider, and which key answers for it. Check
+              health asks each configured provider if its key still works —
+              no completions spent.
+            </p>
+            {providerHealth.map((p) => (
+              <div
+                key={p.provider}
+                className="flex items-center gap-3 border-t border-white/6 pt-2.5"
+              >
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/6 font-display text-[13px] font-bold text-cream">
+                  {(PROVIDER_DISPLAY[p.provider] ?? p.provider).charAt(0)}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[13.5px] font-semibold text-cream">
+                    {PROVIDER_DISPLAY[p.provider] ?? p.provider}
+                  </p>
+                  <p className="truncate font-mono text-[11.5px] text-clay">
+                    {p.model ?? "—"}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {p.source === "user" ? (
+                    <Chip tone="gold">Your key</Chip>
+                  ) : p.source === "server" ? (
+                    <Chip tone="violet">Server key</Chip>
+                  ) : (
+                    <Chip tone="neutral">Not set up</Chip>
+                  )}
+                  {probeChip(p.probe)}
+                </div>
+              </div>
+            ))}
+            {healthCheckedAt && (
+              <p className="text-[11.5px] leading-snug text-clay">
+                Last checked {healthCheckedAt} · Anthropic can&apos;t be
+                probed — it has no list endpoint.
+              </p>
+            )}
+          </div>
+        )}
       </section>
 
       <section aria-label="Connectors" className="flex flex-col gap-2.5">
@@ -506,7 +681,7 @@ export default function ProfilePage() {
             key={c.id}
             className="flex items-center gap-3 rounded-[16px] border border-white/8 bg-elevated p-3.5"
           >
-            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white/6 font-display text-[14px] font-bold text-cream">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/6 font-display text-[14px] font-bold text-cream">
               {c.name.charAt(0)}
             </span>
             <div className="min-w-0 flex-1">
@@ -525,20 +700,47 @@ export default function ProfilePage() {
                   Last sync: {c.lastSyncInfo}
                 </p>
               )}
+              {c.oauthOnly && !c.connected && (
+                <p className="text-[11px] leading-snug text-clay/70">
+                  Needs an Oretha OAuth app — not available yet
+                </p>
+              )}
+              {connCheckError[c.id] && (
+                <p className="text-[11px] leading-snug text-alert">
+                  {connCheckError[c.id]}
+                </p>
+              )}
             </div>
             {c.connected ? (
               c.id === "email" ? (
                 <Link
                   href="/office/inbox"
-                  className="rounded-full border border-white/10 px-3 py-1.5 text-[12px] font-semibold text-sand"
+                  className="shrink-0 rounded-full border border-white/10 px-3 py-1.5 text-[12px] font-semibold text-sand"
                 >
                   Open
                 </Link>
               ) : (
-                <div className="flex items-center gap-1.5">
-                  <Chip tone="complete">
-                    <Check size={11} /> Linked
-                  </Chip>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {connCheckedOk[c.id] ? (
+                    <Chip tone="complete">
+                      <Check size={11} /> Checked OK
+                    </Chip>
+                  ) : connCheckError[c.id] ? (
+                    <Chip tone="alert">Check failed</Chip>
+                  ) : (
+                    <Chip tone="complete">
+                      <Check size={11} /> Connected
+                    </Chip>
+                  )}
+                  {c.keyConnectable && (
+                    <button
+                      onClick={() => verifyConnector(c.id)}
+                      disabled={connChecking[c.id]}
+                      className="rounded-full border border-white/10 px-2.5 py-1 text-[11.5px] font-semibold text-sand transition hover:text-cream disabled:opacity-50"
+                    >
+                      {connChecking[c.id] ? "Checking…" : "Check"}
+                    </button>
+                  )}
                   <button
                     aria-label={`Disconnect ${c.name}`}
                     onClick={() => disconnectConnector(c.id)}
@@ -549,27 +751,32 @@ export default function ProfilePage() {
                 </div>
               )
             ) : c.oauthOnly ? (
-              <Chip tone="neutral">Soon</Chip>
+              <Chip tone="neutral" className="shrink-0">
+                Unavailable
+              </Chip>
             ) : c.id === "email" ? (
               <Link
                 href="/office/inbox"
-                className="rounded-full border border-gold/40 bg-gold/10 px-3 py-1.5 text-[12px] font-semibold text-gold"
+                className="shrink-0 rounded-full border border-gold/40 bg-gold/10 px-3 py-1.5 text-[12px] font-semibold text-gold"
               >
                 Set up
               </Link>
             ) : (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setConnKind(c.id);
-                  setConnKey("");
-                  setConnError(null);
-                  setConnOpen(true);
-                }}
-              >
-                Connect
-              </Button>
+              <div className="flex shrink-0 flex-col items-end gap-1.5">
+                <Chip tone="neutral">Not connected</Chip>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setConnKind(c.id);
+                    setConnKey("");
+                    setConnError(null);
+                    setConnOpen(true);
+                  }}
+                >
+                  Connect
+                </Button>
+              </div>
             )}
           </div>
         ))}
