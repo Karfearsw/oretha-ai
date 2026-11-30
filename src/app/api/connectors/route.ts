@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
+import { decryptSecret } from "@/lib/agentmail";
 import {
   CONNECTOR_CATALOG,
   validateConnector,
@@ -72,6 +73,40 @@ export async function PUT(req: Request) {
     return NextResponse.json({ ok: false, error: verdict.error }, { status: 400 });
 
   await saveConnectorToken(session.id, kind, apiKey, verdict.meta);
+  return NextResponse.json({ ok: true, meta: verdict.meta });
+}
+
+/* POST /api/connectors — re-verify a stored key live (Slice 3 health check).
+ * Body: { kind } — decrypts the stored key server-side, re-runs the same
+ * live validator used at connect time, and reports ok/error. The key is
+ * never returned, and nothing is written — this is a read-only check.
+ * Only for key-connectable connectors with a stored key. */
+export async function POST(req: Request) {
+  const session = await getSessionUser();
+  if (!session)
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+
+  const body = (await req.json().catch(() => null)) as {
+    kind?: string;
+  } | null;
+  const kind = body?.kind as ConnectorKind;
+  const entry = CONNECTOR_CATALOG.find((c) => c.id === kind);
+  if (!entry?.keyConnectable)
+    return NextResponse.json({ error: "not_key_connectable" }, { status: 400 });
+
+  const row = await prisma.connector.findUnique({
+    where: { userId_kind: { userId: session.id, kind } },
+  });
+  if (!row) return NextResponse.json({ error: "not_connected" }, { status: 404 });
+
+  const apiKey = decryptSecret({
+    apiKeyCipher: row.tokenCipher,
+    iv: row.iv,
+    authTag: row.authTag,
+  });
+  const verdict = await validateConnector(kind, apiKey);
+  if (!verdict.ok)
+    return NextResponse.json({ ok: false, error: verdict.error });
   return NextResponse.json({ ok: true, meta: verdict.meta });
 }
 
