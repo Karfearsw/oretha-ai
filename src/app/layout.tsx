@@ -57,10 +57,14 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0a0a0b",
+  // theme-color follows the OS scheme so the letterbox / splash strip
+  // matches the app canvas in both themes (dark #0a0a0b, light #f4eee0).
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f4eee0" },
+    { media: "(prefers-color-scheme: dark)", color: "#0a0a0b" },
+  ],
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
   viewportFit: "cover",
 };
 
