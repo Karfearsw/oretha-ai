@@ -152,6 +152,18 @@ html[data-theme="dark"] {
     overscroll-behavior-y: none;
   }
 
+  /* iPhone full-screen: in a Home-Screen (standalone) install, 100dvh
+     resolves to the viewport MINUS the safe areas (~59px short on
+     iPhone 14 Pro), so pin the root to the large viewport there.
+     Safari tab keeps 100dvh so the bottom never hides behind the
+     collapsible toolbar. */
+  @media (display-mode: standalone) {
+    body {
+      min-height: 100vh;
+      min-height: 100lvh;
+    }
+  }
+
   button {
     cursor: pointer;
     font-family: inherit;
