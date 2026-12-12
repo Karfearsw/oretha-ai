@@ -12,6 +12,16 @@ import {
 import { executeTool, parseToolArgs } from "@/lib/tools";
 import { scheduleMemoryUpdate } from "@/lib/memory";
 import { HUMAN_ERROR_MESSAGE } from "@/lib/providerErrors";
+import {
+  completeChatUsage,
+  getEntitlement,
+  releaseChatUsage,
+  reserveChatUsage,
+  type ChatReservation,
+} from "@/lib/billing";
+import { PlanLimitError } from "@/lib/plans";
+import { FreeTierBusyError } from "@/lib/freePool";
+import { getUserLlmSettings } from "@/lib/userLlm";
 
 const MAX_TOOL_TURNS = 3;
 
@@ -47,6 +57,25 @@ export async function POST(req: Request) {
   });
   if (!thread)
     return NextResponse.json({ error: "not_found" }, { status: 404 });
+
+  // Plan gate + daily metering before anything is persisted, so a
+  // limit hit never leaves a dangling user message. BYOK is unmetered.
+  const entitlement = await getEntitlement(user.id);
+  const llmSettings = await getUserLlmSettings(user.id).catch(() => null);
+  let reservation: ChatReservation;
+  try {
+    reservation = await reserveChatUsage(user.id, {
+      hasByok: Boolean(llmSettings?.hasKey),
+    });
+  } catch (err) {
+    if (err instanceof PlanLimitError) {
+      return NextResponse.json(
+        { error: err.code, message: err.message, plan: err.plan, limit: err.limit },
+        { status: 429 },
+      );
+    }
+    throw err;
+  }
 
   await prisma.message.create({
     data: { threadId: thread.id, role: "user", content: text },
@@ -89,6 +118,7 @@ export async function POST(req: Request) {
 
           for await (const ev of streamChatWithTools(llmMessages, tools, {
             userId: user.id,
+            plan: entitlement.plan,
           })) {
             if (ev.type === "text") {
               turnText += ev.delta;
@@ -128,11 +158,19 @@ export async function POST(req: Request) {
       } catch (err) {
         console.error("[chat] stream failed:", err);
         if (!full) {
-          // R0.2: one human message for every provider failure. The
-          // detail goes to the operator alert, never to this stream.
-          controller.enqueue(encoder.encode(HUMAN_ERROR_MESSAGE));
+          await releaseChatUsage(user.id, reservation);
+          // Free-pool exhaustion gets its own honest message; every
+          // other provider failure keeps the one human message (R0.2).
+          controller.enqueue(
+            encoder.encode(
+              err instanceof FreeTierBusyError
+                ? err.message
+                : HUMAN_ERROR_MESSAGE,
+            ),
+          );
         }
       } finally {
+        if (full.trim()) await completeChatUsage(user.id, reservation);
         controller.close();
         if (full.trim()) {
           try {

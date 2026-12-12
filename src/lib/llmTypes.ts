@@ -7,6 +7,12 @@ export interface ProviderConfig {
   apiKey: string;
   baseUrl: string;
   model: string;
+  /** Billing/routing tier. Free-pool entries are quota-metered. */
+  tier?: "free" | "paid" | "byok";
+  /** Where the key came from: user BYOK, server paid chain, free pool. */
+  source?: "byok" | "server" | "free-pool";
+  /** Conservative daily request cap for free-pool entries. */
+  dailyRequestCap?: number;
 }
 
 /* ── Known providers: default base URLs + models ───────────────────── */
@@ -23,13 +29,13 @@ export const PROVIDER_DEFAULTS: Record<
   },
   groq: {
     baseUrl: "https://api.groq.com/openai/v1",
-    model: "llama-3.3-70b-versatile",
+    model: "openai/gpt-oss-120b",
   },
   openrouter: {
     baseUrl: "https://openrouter.ai/api/v1",
-    model: "meta-llama/llama-3.3-70b-instruct:free",
+    model: "openrouter/free",
   },
-  cerebras: { baseUrl: "https://api.cerebras.ai/v1", model: "llama-3.3-70b" },
+  cerebras: { baseUrl: "https://api.cerebras.ai/v1", model: "gpt-oss-120b" },
   mistral: {
     baseUrl: "https://api.mistral.ai/v1",
     model: "mistral-small-latest",
