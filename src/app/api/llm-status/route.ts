@@ -5,6 +5,7 @@ import { getUserLlmSettings } from "@/lib/userLlm";
 import { probeProviderBilling, type ProbeStatus } from "@/lib/providerHealth";
 import { PROVIDER_DEFAULTS } from "@/lib/llmTypes";
 import { notifyOperator } from "@/lib/operatorAlert";
+import { tinkerStatus } from "@/lib/tinker";
 
 /* One row per known provider for the Settings health display (Slice 3):
  * which key answers for it — the signed-in user's BYOK key first, then
@@ -86,6 +87,9 @@ export async function GET(req: Request) {
       : (info.primary?.model ?? process.env.LLM_MODEL ?? null),
     fallbacks: info.fallbacks,
     source: usingUserKey ? "user" : info.configured ? "server" : "none",
+    // Tinker Local (self-hosted Docker): lets Settings show the
+    // local-mode card. Disabled/false on cloud deployments.
+    tinker: tinkerStatus(),
     // Slice 3: every provider with its key source + live probe status.
     providers,
     // Epic 0: billing health + operator alerting state.

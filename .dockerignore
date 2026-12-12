@@ -1,0 +1,29 @@
+# Version control / local state
+.git
+.github
+.freebuff
+.env
+.env.*
+!.env.example
+!.env.tinker.example
+db
+*.db
+*.db-journal
+
+# Build output / dependencies (rebuilt inside the image)
+node_modules
+.next
+out
+build
+src/generated
+*.tsbuildinfo
+next-env.d.ts
+
+# Desktop app (separate release path)
+desktop/src-tauri/target
+desktop/src-tauri/gen
+
+# Logs / OS noise
+*.log
+server.log
+.DS_Store
