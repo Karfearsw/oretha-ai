@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Activity, Hammer, LayoutDashboard } from "lucide-react";
+import { Activity, Hammer, LayoutDashboard, Mic } from "lucide-react";
 
 /**
  * Free tools section on the launch landing page. Prompt Forge and Muse
@@ -23,6 +23,13 @@ const TOOLS = [
     icon: LayoutDashboard,
     name: "Muse Dashboard",
     body: "Copy one prompt into your own Muse and it builds your personal dashboard — pillars, today at a glance, scored routine, leads, desks.",
+    cta: "Try it free",
+  },
+  {
+    href: "/koloqua",
+    icon: Mic,
+    name: "Koloqua",
+    body: "Free voice dictation that formats as you talk — spoken commands, fillers dropped, your names spelled your way.",
     cta: "Try it free",
   },
   {
