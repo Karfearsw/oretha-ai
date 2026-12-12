@@ -25,3 +25,6 @@ server.log
 # Tauri desktop
 /desktop/src-tauri/target/
 /desktop/src-tauri/gen/
+
+# Melegueta raw scanner output (never commit raw replies)
+redteam/results.json

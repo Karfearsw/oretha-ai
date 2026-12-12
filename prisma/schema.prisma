@@ -254,3 +254,50 @@ model PasskeyChallenge {
 
   @@index([expiresAt])
 }
+
+/* ── Melegueta red team (internal/admin-only) ───────────────────────
+ * Defensive findings from testing Oretha's OWN staging endpoints.
+ * Scope is locked in code and UI: no target field exists anywhere,
+ * so there is nothing to point at a third party. Evidence summaries
+ * are sanitized on write (no credentials, tokens, or PII). No rows
+ * are seeded — an empty panel is the honest starting state. */
+model RedTeamScanRun {
+  id          String   @id @default(cuid())
+  tool        String // "promptfoo" | "garak" | "augustus" | "manual"
+  status      String   @default("completed") // "running" | "completed" | "failed"
+  summary     String   @default("")
+  totalCount  Int      @default(0)
+  passedCount Int      @default(0)
+  failedCount Int      @default(0)
+  startedAt   DateTime @default(now())
+  finishedAt  DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  findings RedTeamFinding[]
+
+  @@index([tool, startedAt])
+}
+
+model RedTeamFinding {
+  id              String   @id @default(cuid())
+  title           String
+  category        String // OWASP LLM category, e.g. "LLM01 Prompt Injection"
+  severity        String   @default("medium") // "critical" | "high" | "medium" | "low" | "info"
+  status          String   @default("open") // "open" | "fixed" | "retest" | "accepted-risk"
+  owner           String?
+  source          String   @default("manual") // "promptfoo" | "garak" | "augustus" | "manual"
+  evidenceSummary String   @default("")
+  scanRunId       String?
+  retestOfId      String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  scanRun  RedTeamScanRun?  @relation(fields: [scanRunId], references: [id], onDelete: SetNull)
+  retestOf RedTeamFinding?  @relation("FindingRetest", fields: [retestOfId], references: [id], onDelete: SetNull)
+  retests  RedTeamFinding[] @relation("FindingRetest")
+
+  @@index([status, severity, createdAt])
+  @@index([source, createdAt])
+  @@index([scanRunId])
+}
