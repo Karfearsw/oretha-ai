@@ -22,3 +22,6 @@ server.log
 
 # Freebuff thread-local preview state
 .freebuff/
+# Tauri desktop
+/desktop/src-tauri/target/
+/desktop/src-tauri/gen/
