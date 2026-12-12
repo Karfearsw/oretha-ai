@@ -392,6 +392,12 @@ export default async function WelcomePage() {
               Muse Dashboard
             </Link>
             <Link
+              href="/koloqua"
+              className="flex min-h-11 items-center text-[13.5px] font-medium text-sand transition hover:text-cream"
+            >
+              Koloqua
+            </Link>
+            <Link
               href="/signin"
               className="flex min-h-11 items-center text-[13.5px] font-medium text-sand transition hover:text-cream"
             >
