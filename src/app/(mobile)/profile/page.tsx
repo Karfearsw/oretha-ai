@@ -591,6 +591,26 @@ export default function ProfilePage() {
 
       <PasskeySettings />
 
+      <section aria-label="Muse Dashboard" className="flex flex-col gap-2.5">
+        <h2 className="font-display text-[16px] font-bold text-cream">
+          Muse Dashboard
+        </h2>
+        <Link
+          href="/dashboard?setup=1"
+          className="flex min-h-11 items-center justify-between gap-3 rounded-[16px] border border-white/8 bg-elevated p-4 transition active:scale-[0.98]"
+        >
+          <span>
+            <span className="block text-[14px] font-semibold text-cream">
+              Re-run dashboard setup
+            </span>
+            <span className="block text-[12px] leading-snug text-sand">
+              Seven questions that shape your saved dashboard.
+            </span>
+          </span>
+          <span className="text-[13px] font-bold text-gold">Open</span>
+        </Link>
+      </section>
+
       <section aria-label="API keys" className="flex flex-col gap-2.5">
         <h2 className="flex items-center gap-2 font-display text-[16px] font-bold text-cream">
           <KeyRound size={16} className="text-gold" /> Model access

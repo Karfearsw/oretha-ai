@@ -44,6 +44,13 @@ model User {
   connectors Connector[]
   passkeys   PasskeyCredential[]
   passkeyChallenges PasskeyChallenge[]
+  museDashboardProfile MuseDashboardProfile?
+  museAreaScores MuseAreaScore[]
+  museBlockCompletions MuseBlockCompletion[]
+  museDayEntries MuseDayEntry[]
+  museLeads MuseLead[]
+  museStandingRules MuseStandingRule[]
+  museDeskStates MuseDeskState[]
 }
 
 model AgentFile {
@@ -253,4 +260,115 @@ model PasskeyChallenge {
   user          User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([expiresAt])
+}
+
+/* ── Muse Dashboard (signed-in, saved to account) ───────────────────
+ * Normalized by date so calendars and score history can be queried by
+ * range. Dates are local calendar dates (YYYY-MM-DD strings), not
+ * instants: a block completed "today" belongs to the user's day even
+ * when the server is in another timezone. Coins and level are derived
+ * from MuseBlockCompletion rows rather than stored counters, so the
+ * ledger cannot drift from the completions that earned it. The only
+ * JSON blob is setupAnswers: seven free-text answers whose shape is a
+ * product questionnaire, validated key-by-key in the API. */
+model MuseDashboardProfile {
+  id               String    @id @default(cuid())
+  userId           String    @unique
+  setupAnswers     String    @default("{}")
+  setupCompletedAt DateTime?
+  setupSkippedAt   DateTime?
+  gardenPhase      String    @default("WATER") // WATER | ROOTS | BLOOM | HARVEST
+  seasonStartedOn  String? // YYYY-MM-DD
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model MuseAreaScore {
+  id        String   @id @default(cuid())
+  userId    String
+  area      String // wealth | health | relationships | intellect | spiritual | emotions
+  score     Int // 0–100, user-set
+  date      String // YYYY-MM-DD
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, area, date])
+  @@index([userId, date])
+}
+
+model MuseBlockCompletion {
+  id           String   @id @default(cuid())
+  userId       String
+  date         String // YYYY-MM-DD
+  blockKey     String
+  completed    Boolean  @default(false)
+  coinsAwarded Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date, blockKey])
+  @@index([userId, date])
+}
+
+/* Hit & Miss / Profit calendar entries. Profit rows carry amountCents
+ * and only count toward profit totals when bankVerified is true —
+ * coins are a game score, profit is bank-verified dollars, and the two
+ * never mix. */
+model MuseDayEntry {
+  id           String   @id @default(cuid())
+  userId       String
+  date         String // YYYY-MM-DD
+  kind         String // hit | miss | profit
+  note         String   @default("")
+  amountCents  Int?
+  bankVerified Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, date, kind])
+}
+
+model MuseLead {
+  id         String   @id @default(cuid())
+  userId     String
+  name       String
+  type       String   @default("general")
+  status     String   @default("new") // new | working | waiting | won | lost
+  valueCents Int?
+  notes      String   @default("")
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status, sortOrder])
+}
+
+model MuseStandingRule {
+  id        String   @id @default(cuid())
+  userId    String
+  text      String
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, sortOrder])
+}
+
+model MuseDeskState {
+  id        String   @id @default(cuid())
+  userId    String
+  deskKey   String // content-studio | money-desk | deals-desk | build-lab | life-growth | research-shelf
+  focus     String   @default("")
+  notes     String   @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, deskKey])
 }
