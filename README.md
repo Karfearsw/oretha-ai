@@ -24,6 +24,19 @@ npm run dev
 
 Open http://localhost:3000 → you'll land on `/welcome` to create an account.
 
+## Tinker Local (self-host beta)
+
+Run Oretha + a local Ollama model on your own computer with Docker —
+no cloud account required, data stays local by default:
+
+```bash
+cp .env.tinker.example .env.tinker
+docker compose --env-file .env.tinker --profile init up -d
+```
+
+See [docs/tinker-local.md](docs/tinker-local.md) for install, models,
+backup, security, and troubleshooting.
+
 ## Scripts
 
 | Command | What it does |

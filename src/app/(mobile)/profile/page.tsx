@@ -22,6 +22,7 @@ import {
   Zap,
   X,
   ExternalLink,
+  HardDrive,
 } from "lucide-react";
 import { Sheet } from "@/components/ui/Sheet";
 import { FileSheet } from "@/components/ui/FileSheet";
@@ -141,6 +142,12 @@ export default function ProfilePage() {
     ollama: "Ollama",
   };
   const [providerHealth, setProviderHealth] = useState<ProviderHealthRow[]>([]);
+  const [tinker, setTinker] = useState<{
+    enabled: boolean;
+    localModel: boolean;
+    provider: string | null;
+    model: string | null;
+  } | null>(null);
   const [healthChecking, setHealthChecking] = useState(false);
   const [healthCheckedAt, setHealthCheckedAt] = useState<string | null>(null);
   // Per-connector re-verify state (Slice 3): checking / checked-OK / error text.
@@ -215,6 +222,7 @@ export default function ProfilePage() {
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (Array.isArray(d?.providers)) setProviderHealth(d.providers);
+        if (d?.tinker) setTinker(d.tinker);
       })
       .catch(() => {});
   }, []);
@@ -332,6 +340,7 @@ export default function ProfilePage() {
         .catch(() => null);
       if (Array.isArray(d?.providers)) {
         setProviderHealth(d.providers);
+        if (d?.tinker) setTinker(d.tinker);
         setHealthCheckedAt(
           new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
         );
@@ -589,7 +598,78 @@ export default function ProfilePage() {
         </div>
       </section>
 
+      {tinker?.enabled && (
+        <section
+          aria-label="Tinker Local"
+          className="glass-card flex flex-col gap-3 rounded-[18px] border border-white/8 bg-elevated p-4"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex min-w-0 items-start gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-gold/15 text-gold">
+                <HardDrive size={18} />
+              </span>
+              <div className="min-w-0">
+                <h2 className="font-display text-[16px] font-bold text-cream">
+                  Tinker Local <span className="text-gold">beta</span>
+                </h2>
+                <p className="text-[12.5px] leading-snug text-clay">
+                  Your data stays on this computer. Oretha is running here,
+                  not in the cloud.
+                </p>
+              </div>
+            </div>
+            {(() => {
+              const ollama = providerHealth.find((p) => p.provider === "ollama");
+              return ollama?.probe === "ok" ? (
+                <Chip tone="complete">Model connected</Chip>
+              ) : ollama?.probe ? (
+                <Chip tone="alert">Model unreachable</Chip>
+              ) : (
+                <Chip tone="gold">On this computer</Chip>
+              );
+            })()}
+          </div>
+          <p className="text-[12.5px] leading-snug text-sand">
+            Local model:{" "}
+            <span className="font-mono text-cream">
+              {tinker.model ?? "not set"}
+            </span>
+            . Optional connectors or your own cloud API key can still send
+            data to those services if you turn them on.
+          </p>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="min-h-11 self-start"
+            onClick={checkProviderHealth}
+            disabled={healthChecking}
+          >
+            {healthChecking ? "Checking…" : "Check local model"}
+          </Button>
+        </section>
+      )}
+
       <PasskeySettings />
+
+      <section aria-label="Muse Dashboard" className="flex flex-col gap-2.5">
+        <h2 className="font-display text-[16px] font-bold text-cream">
+          Muse Dashboard
+        </h2>
+        <Link
+          href="/dashboard?setup=1"
+          className="flex min-h-11 items-center justify-between gap-3 rounded-[16px] border border-white/8 bg-elevated p-4 transition active:scale-[0.98]"
+        >
+          <span>
+            <span className="block text-[14px] font-semibold text-cream">
+              Re-run dashboard setup
+            </span>
+            <span className="block text-[12px] leading-snug text-sand">
+              Seven questions that shape your saved dashboard.
+            </span>
+          </span>
+          <span className="text-[13px] font-bold text-gold">Open</span>
+        </Link>
+      </section>
 
       <section aria-label="API keys" className="flex flex-col gap-2.5">
         <h2 className="flex items-center gap-2 font-display text-[16px] font-bold text-cream">

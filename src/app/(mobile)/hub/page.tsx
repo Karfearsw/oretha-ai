@@ -18,6 +18,13 @@ import { PasskeyNudge } from "@/components/passkeys/PasskeyNudge";
 
 const FEATURES = [
   {
+    title: "Muse Dashboard",
+    desc: "Your season, scores, Garden, leads, and rules — saved to your account.",
+    iconName: "pulse" as OrethaIconName,
+    href: "/dashboard",
+    full: true,
+  },
+  {
     title: "Chats & Agents",
     desc: "Talk it out or put an agent on it.",
     iconName: "chats" as OrethaIconName,
