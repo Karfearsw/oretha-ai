@@ -416,8 +416,8 @@ export default function ProfilePage() {
   const plan = user?.plan ?? "free";
 
   return (
-    <main className="pad-safe-top flex flex-col gap-5 px-4 pt-2">
-      <header className="flex flex-col items-center gap-2.5 pt-2 text-center">
+    <main className="pad-safe-top flex flex-col gap-5 px-4 pt-2 min-[1100px]:grid min-[1100px]:grid-cols-2 min-[1100px]:items-start">
+      <header className="flex flex-col items-center gap-2.5 pt-2 text-center min-[1100px]:col-span-2">
         <span className="relative">
           <span className="flex h-20 w-20 items-center justify-center rounded-full bg-gradient-to-br from-gold to-violet font-display text-[30px] font-bold text-canvas">
             {user?.avatarSeed || first.charAt(0).toUpperCase()}
@@ -436,7 +436,7 @@ export default function ProfilePage() {
         </div>
       </header>
 
-      <section aria-label="Agent files" className="flex flex-col gap-2.5">
+      <section aria-label="Agent files" className="adaptive-section-grid gap-2.5">
         <h2 className="font-display text-[16px] font-bold text-cream">
           {agentName}&apos;s files
         </h2>
@@ -675,7 +675,7 @@ export default function ProfilePage() {
         )}
       </section>
 
-      <section aria-label="Connectors" className="flex flex-col gap-2.5">
+      <section aria-label="Connectors" className="adaptive-section-grid gap-2.5 min-[1100px]:col-span-2">
         <h2 className="flex items-center gap-2 font-display text-[16px] font-bold text-cream">
           <Plug size={16} className="text-gold" /> Connectors
         </h2>
@@ -788,13 +788,13 @@ export default function ProfilePage() {
       <button
         onClick={signOut}
         disabled={signingOut}
-        className="flex items-center justify-center gap-2 rounded-[16px] border border-alert/30 bg-alert/10 py-3.5 text-[15px] font-semibold text-alert transition active:scale-[0.98] disabled:opacity-50"
+        className="flex items-center justify-center gap-2 rounded-[16px] border border-alert/30 bg-alert/10 py-3.5 text-[15px] font-semibold text-alert transition active:scale-[0.98] disabled:opacity-50 min-[1100px]:col-span-2"
       >
         <LogOut size={17} />
         {signingOut ? "Signing out…" : "Sign out"}
       </button>
 
-      <p className="pb-2 text-center text-[11.5px] text-clay">
+      <p className="pb-2 text-center text-[11.5px] text-clay min-[1100px]:col-span-2">
         Oretha AI v0.3 · Uncensored by design · Your data stays yours
       </p>
 

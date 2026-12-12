@@ -484,10 +484,10 @@ export default function ChatRoomPage() {
     "";
 
   return (
-    <main className="relative flex min-h-dvh flex-col">
+    <main className="relative flex min-h-dvh flex-col min-[600px]:h-dvh min-[600px]:min-h-0">
       {/* Header */}
       <header className="glass-bar pad-safe-top sticky top-0 z-20">
-        <div className="flex items-center justify-between px-4 pb-2 pt-2">
+        <div className="flex items-center justify-between px-4 pb-2 pt-2 min-[600px]:px-6">
           <Link
             href="/chats"
             aria-label="Close chat"
@@ -515,15 +515,16 @@ export default function ChatRoomPage() {
             <Ellipsis size={20} />
           </button>
         </div>
-        <div className="px-4 pb-2">
+        <div className="px-4 pb-2 min-[600px]:px-6"><div className="mx-auto max-w-[36rem]">
           <SegmentedControl items={SEGMENTS} value={seg} onChange={setSeg} iconOnly />
+          </div>
         </div>
       </header>
 
       {/* Body */}
-      <div ref={listRef} className="no-scrollbar flex-1 overflow-y-auto px-4 pb-4">
+      <div ref={listRef} className="no-scrollbar flex-1 overflow-y-auto px-4 pb-4 min-[600px]:min-h-0 min-[600px]:px-6">
         {seg === "activity" && (
-          <div className="flex flex-col gap-3 pt-2">
+          <div className="mx-auto flex w-full max-w-[56rem] flex-col gap-3 pt-2">
             <p className="text-center text-[11px] font-medium uppercase tracking-widest text-clay">
               Today
             </p>
@@ -637,7 +638,7 @@ export default function ChatRoomPage() {
 
       {/* Composer */}
       <div
-        className="sticky bottom-0 z-20 bg-gradient-to-t from-canvas via-canvas to-transparent px-4 pb-4 pt-2"
+        className="sticky bottom-0 z-20 bg-gradient-to-t from-canvas via-canvas to-transparent px-4 pb-4 pt-2 min-[600px]:px-6"
         style={{ paddingBottom: "calc(16px + var(--safe-bottom))" }}
       >
         {llmReady === false && (
@@ -650,7 +651,7 @@ export default function ChatRoomPage() {
             {voiceNote}
           </p>
         )}
-        <div className="flex items-center gap-2 rounded-full border border-white/10 bg-elevated py-1.5 pl-3 pr-1.5">
+        <div className="mx-auto flex max-w-[48rem] items-center gap-2 rounded-full border border-white/10 bg-elevated py-1.5 pl-3 pr-1.5">
           <button
             aria-label="Quick actions"
             onClick={() => setPlusOpen(true)}
@@ -897,7 +898,7 @@ function MessageBubble({ message }: { message: UiMessage }) {
   return (
     <div className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
       <div
-        className={`max-w-[82%] rounded-[20px] px-4 py-2.5 text-[15px] leading-relaxed ${
+        className={`max-w-[82%] rounded-[20px] px-4 py-2.5 text-[15px] leading-relaxed min-[840px]:max-w-[42rem] ${
           isUser
             ? "rounded-br-[8px] bg-bubble text-cream"
             : "rounded-bl-[8px] bg-elevated text-cream"

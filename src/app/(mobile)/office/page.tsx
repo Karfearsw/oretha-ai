@@ -205,7 +205,7 @@ export default function OfficeHomePage() {
 
       <OfficeSubTabs />
 
-      <section aria-label="Office sections" className="flex flex-col gap-2.5">
+      <section aria-label="Office sections" className="adaptive-grid gap-2.5">
         {NAV_CARDS.map((c) => (
           <Link
             key={c.title}
@@ -240,12 +240,12 @@ export default function OfficeHomePage() {
             All clear. Runs, mail, and the board will report in here.
           </p>
         ) : (
-          <div className="no-scrollbar -mx-4 flex gap-3 overflow-x-auto px-4 pb-1">
+          <div className="no-scrollbar -mx-4 flex gap-3 overflow-x-auto px-4 pb-1 min-[840px]:mx-0 min-[840px]:grid min-[840px]:grid-cols-[repeat(auto-fit,minmax(15rem,1fr))] min-[840px]:overflow-visible min-[840px]:px-0">
             {alerts.map((a, i) => (
               <Link
                 key={i}
                 href={a.href}
-                className={`w-[240px] shrink-0 rounded-[16px] border border-white/8 bg-elevated p-3.5 border-l-2 ${
+                className={`w-[240px] shrink-0 rounded-[16px] border border-white/8 bg-elevated p-3.5 border-l-2 min-[840px]:w-auto ${
                   a.tone === "alert" ? "border-l-alert" : a.tone === "gold" ? "border-l-gold" : "border-l-violet"
                 }`}
               >
@@ -267,11 +267,11 @@ export default function OfficeHomePage() {
             Full directory
           </Link>
         </div>
-        <div className="no-scrollbar -mx-4 flex gap-3 overflow-x-auto px-4 pb-1">
+        <div className="no-scrollbar -mx-4 flex gap-3 overflow-x-auto px-4 pb-1 min-[600px]:mx-0 min-[600px]:grid min-[600px]:grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))] min-[600px]:overflow-visible min-[600px]:px-0">
           {onDuty.map((e) => (
             <div
               key={e.id}
-              className="flex w-[88px] shrink-0 flex-col items-center gap-1.5 rounded-[16px] border border-white/8 bg-elevated p-3"
+              className="flex w-[88px] shrink-0 flex-col items-center gap-1.5 rounded-[16px] border border-white/8 bg-elevated p-3 min-[600px]:w-auto"
             >
               <AgentAvatar agentId={e.id} name={e.name} size={44} status={e.status} />
               <span className="truncate text-[12px] font-semibold text-cream">
