@@ -13,7 +13,16 @@ import {
  * Primary sign-in: gold passkey button above email/password.
  * Face ID, fingerprint, or screen lock — no password to type or steal.
  */
-export function PasskeySignInButton() {
+export function PasskeySignInButton({
+  onSuccess,
+}: {
+  /**
+   * Additive hook for flows that continue in place after sign-in
+   * (desktop handoff) instead of navigating to /hub. The session
+   * cookie is already set when this fires.
+   */
+  onSuccess?: () => void;
+} = {}) {
   const router = useRouter();
   const [supported, setSupported] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
@@ -29,6 +38,10 @@ export function PasskeySignInButton() {
     setBusy(true);
     try {
       await signInWithPasskey();
+      if (onSuccess) {
+        onSuccess();
+        return;
+      }
       router.replace("/hub");
       router.refresh();
     } catch (err) {

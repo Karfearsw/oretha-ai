@@ -44,6 +44,7 @@ model User {
   connectors Connector[]
   passkeys   PasskeyCredential[]
   passkeyChallenges PasskeyChallenge[]
+  handoffCodes AuthHandoffCode[]
 }
 
 model AgentFile {
@@ -253,4 +254,44 @@ model PasskeyChallenge {
   user          User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([expiresAt])
+}
+
+/* ── Desktop sign-in handoff codes ────────────────────────────────
+ * The desktop app can never run a passkey ceremony inside its
+ * webview (the bundled origin can never match the aioretha.app RP
+ * ID), so it opens the system browser to /auth/handoff instead.
+ * After sign-in there, the browser is handed a one-time code and
+ * returns it to the app via the oretha:// deep link; the app
+ * exchanges the code for the standard session. Same storage pattern
+ * as PasskeyChallenge: only the SHA-256 hash is kept, the row is
+ * deleted the moment the code is presented, and codes expire in
+ * 5 minutes. Issuing a new code invalidates older ones for the
+ * same user + client. */
+model AuthHandoffCode {
+  id        String   @id @default(cuid())
+  codeHash  String   @unique
+  userId    String
+  client    String // "desktop" (allowlist in src/lib/handoff.ts)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, client])
+  @@index([expiresAt])
+}
+
+/* Failed handoff-exchange attempts, bucketed by an HMAC of the
+ * caller's IP so raw IPs are never stored. DB-backed like
+ * AlertCooldown because serverless route bundles do not share
+ * memory. After the failure cap inside the window, exchanges from
+ * that bucket are refused until lockedUntil. */
+model AuthHandoffAttempt {
+  id          String    @id @default(cuid())
+  bucketHash  String    @unique
+  failures    Int       @default(0)
+  windowStart DateTime  @default(now())
+  lockedUntil DateTime?
+  updatedAt   DateTime  @updatedAt
+
+  @@index([updatedAt])
 }
