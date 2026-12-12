@@ -14,6 +14,7 @@ import {
 import { useSessionUser } from "@/components/layout/AppShell";
 import type { PulseMetric } from "@/lib/types";
 import { isRunRunning } from "@/lib/runStatus";
+import { PasskeyNudge } from "@/components/passkeys/PasskeyNudge";
 
 const FEATURES = [
   {
@@ -95,6 +96,8 @@ export default function HubPage() {
       </header>
 
       <HeroBanner />
+
+      <PasskeyNudge userId={user?.id} />
 
       {metrics.length > 0 && (
         <section aria-label="Today's pulse">

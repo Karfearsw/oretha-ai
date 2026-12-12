@@ -42,6 +42,8 @@ model User {
   tasks      Task[]
   workflows  Workflow[]
   connectors Connector[]
+  passkeys   PasskeyCredential[]
+  passkeyChallenges PasskeyChallenge[]
 }
 
 model AgentFile {
@@ -209,4 +211,46 @@ model Connector {
 model AlertCooldown {
   code       String   @id
   lastSentAt DateTime
+}
+
+/* ── Passkeys (WebAuthn credentials) ────────────────────────────────
+ * One row per registered passkey. Only the public key is stored —
+ * the private key never leaves the user's device / passkey provider.
+ * `credentialId` and `publicKey` are base64url-encoded. `transports`
+ * is a JSON string array (SQLite has no array type; same convention
+ * as Connector.meta). `counter` is BigInt because authenticator
+ * counters are unsigned 32-bit values that can exceed Int range. */
+model PasskeyCredential {
+  id           String    @id @default(cuid())
+  userId       String
+  credentialId String    @unique
+  publicKey    String
+  counter      BigInt    @default(0)
+  transports   String    @default("[]")
+  deviceType   String    @default("singleDevice")
+  backedUp     Boolean   @default(false)
+  name         String    @default("This device")
+  createdAt    DateTime  @default(now())
+  lastUsedAt   DateTime?
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+/* Short-lived, single-use ceremony challenges. Stored server-side in
+ * the DB (like AlertCooldown) because serverless route bundles do not
+ * share memory and a signed-cookie challenge could be replayed until
+ * expiry. Only the SHA-256 hash of the challenge is kept; rows are
+ * deleted the moment a ceremony response is presented, whether
+ * verification then succeeds or fails. */
+model PasskeyChallenge {
+  id            String   @id @default(cuid())
+  kind          String // "registration" | "authentication"
+  challengeHash String   @unique
+  userId        String?
+  expiresAt     DateTime
+  createdAt     DateTime @default(now())
+  user          User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
 }
