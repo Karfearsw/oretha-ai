@@ -1,0 +1,1 @@
+{"$schema":"../gen/schemas/desktop-schema.json","description":"Local paste-sign-in-code window only. The main window loads https://aioretha.app (remote origin) and intentionally has no capability, so the web app cannot reach native IPC.","identifier":"paste-code","permissions":["core:default","allow-submit-code"],"windows":["paste"]}

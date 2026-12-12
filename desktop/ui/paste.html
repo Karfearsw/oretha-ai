@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Paste sign-in code</title>
+<style>
+  body { margin:0; background:#0A0A0C; color:#f5efe0; font:15px/1.5 system-ui, sans-serif; }
+  main { padding:24px; }
+  h1 { font-size:20px; margin:0 0 8px; }
+  p { color:#cfc7ae; margin:0 0 16px; }
+  label { display:block; font-weight:600; margin-bottom:8px; }
+  input { width:100%; box-sizing:border-box; min-height:44px; padding:10px 12px; border-radius:12px; border:1px solid rgba(212,160,23,.55); background:#17171c; color:#f5efe0; font-size:15px; }
+  button { margin-top:16px; width:100%; min-height:44px; border:0; border-radius:12px; background:#D4A017; color:#141005; font-weight:700; font-size:15px; cursor:pointer; }
+  button:disabled { opacity:.55; cursor:default; }
+  #error { color:#ffb4a2; min-height:22px; margin-top:12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Paste sign-in code</h1>
+  <p>After signing in in your browser, copy the code it shows and paste it here. Codes work once and expire after 5 minutes.</p>
+  <label for="code">Sign-in code</label>
+  <input id="code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the code from your browser" />
+  <button id="submit" type="button">Finish signing in</button>
+  <div id="error" role="alert"></div>
+</main>
+<script>
+  const input = document.getElementById('code');
+  const button = document.getElementById('submit');
+  const error = document.getElementById('error');
+  input.focus();
+  async function submit() {
+    error.textContent = '';
+    button.disabled = true;
+    try {
+      await window.__TAURI__.core.invoke('submit_code', { code: input.value });
+      // On success Rust closes this window and finishes in the main one.
+    } catch (e) {
+      error.textContent = typeof e === 'string' ? e : 'That code did not work. Sign in again in your browser for a fresh code.';
+      button.disabled = false;
+    }
+  }
+  button.addEventListener('click', submit);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
+</script>
+</body>
+</html>
