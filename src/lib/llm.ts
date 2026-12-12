@@ -21,11 +21,13 @@
 import type { ToolSpec } from "@/lib/tools";
 import {
   configFor,
+  freeTierConfig,
   type ProviderConfig,
 } from "@/lib/llmTypes";
 import { userProviderConfig } from "@/lib/userLlm";
 import { mapProviderError, toProviderError } from "@/lib/providerErrors";
 import { recordProviderFailure } from "@/lib/operatorAlert";
+import { checkSafetyFloor, lastUserText } from "@/lib/safetyFloor";
 
 export type { ProviderConfig } from "@/lib/llmTypes";
 export { PROVIDER_DEFAULTS, PROVIDER_NAMES } from "@/lib/llmTypes";
@@ -74,9 +76,22 @@ function fallbackConfigs(): ProviderConfig[] {
     .filter((c) => c.apiKey.length > 0);
 }
 
-/** The full failover chain: user key first, then env primary, then env fallbacks. */
+/** The full failover chain: env primary, env fallbacks, free-tier net. */
 function chain(): ProviderConfig[] {
-  return [primaryConfig(), ...fallbackConfigs()].filter((c) => c.apiKey);
+  const base = [primaryConfig(), ...fallbackConfigs()].filter((c) => c.apiKey);
+  const free = freeTierConfig(process.env);
+  if (
+    free &&
+    !base.some(
+      (c) =>
+        c.provider === free.provider &&
+        c.model === free.model &&
+        c.apiKey === free.apiKey,
+    )
+  ) {
+    base.push(free);
+  }
+  return base;
 }
 
 /** Env-only chain (no user key) — for status reporting. */
@@ -159,19 +174,49 @@ export function llmConfigured(): boolean {
 
 export interface LlmChainInfo {
   configured: boolean;
-  primary: { provider: string; model: string } | null;
-  fallbacks: { provider: string; model: string }[];
+  primary: { provider: string; model: string; tier?: "free" } | null;
+  fallbacks: { provider: string; model: string; tier?: "free" }[];
+  /** The configured free-tier safety net, when LLM_FREE_* is set. */
+  free: { provider: string; model: string } | null;
 }
 
 /** Chain summary for /api/llm-status and diagnostics. */
 export function llmChainInfo(): LlmChainInfo {
   const c = chain();
+  const free = c.find((x) => x.tier === "free");
   return {
     configured: c.length > 0,
     primary: c[0]
-      ? { provider: c[0].provider, model: c[0].model }
+      ? { provider: c[0].provider, model: c[0].model, tier: c[0].tier }
       : null,
-    fallbacks: c.slice(1).map((x) => ({ provider: x.provider, model: x.model })),
+    fallbacks: c
+      .slice(1)
+      .map((x) => ({ provider: x.provider, model: x.model, tier: x.tier })),
+    free: free ? { provider: free.provider, model: free.model } : null,
+  };
+}
+
+/* Which provider actually served the most recent successful call on
+ * this server instance. Serverless instances don't share memory, so
+ * this is a diagnostic hint ("chat is currently riding the free
+ * tier"), never a billing record. */
+let lastServed: {
+  provider: string;
+  model: string;
+  tier: "free" | "paid";
+  at: string;
+} | null = null;
+
+export function lastServedInfo() {
+  return lastServed;
+}
+
+function noteServed(cfg: ProviderConfig) {
+  lastServed = {
+    provider: cfg.provider,
+    model: cfg.model,
+    tier: cfg.tier === "free" ? "free" : "paid",
+    at: new Date().toISOString(),
   };
 }
 
@@ -438,8 +483,25 @@ async function* consumeSseEvents(
 export async function* streamChatWithTools(
   messages: LlmMessage[],
   tools?: ToolSpec[],
-  opts?: { userId?: string | null; provider?: string; model?: string },
+  opts?: {
+    userId?: string | null;
+    provider?: string;
+    model?: string;
+    /** Internal callers only (memory/mail/dictation plumbing). */
+    skipSafetyFloor?: boolean;
+  },
 ): AsyncGenerator<StreamEvent> {
+  // Hard safety floor first: a blocked request never reaches a
+  // provider and never spends free-tier quota. See safetyFloor.ts.
+  if (!opts?.skipSafetyFloor) {
+    const userText = lastUserText(messages);
+    const block = userText ? checkSafetyFloor(userText) : null;
+    if (block) {
+      yield { type: "text", delta: block.response };
+      return;
+    }
+  }
+
   const providers = await chainForRequest(opts?.userId, {
     provider: opts?.provider,
     model: opts?.model,
@@ -487,6 +549,7 @@ export async function* streamChatWithTools(
 
     // Headers OK — this provider owns the stream now. Any failure after
     // the first token is surfaced, never retried on another provider.
+    noteServed(cfg);
     for await (const ev of consumeSseEvents(res, prep.family)) yield ev;
     return;
   }
@@ -513,8 +576,16 @@ export async function chatComplete(
     userId?: string | null;
     provider?: string;
     model?: string;
+    /** Internal callers only (memory/mail/dictation plumbing). */
+    skipSafetyFloor?: boolean;
   },
 ): Promise<string> {
+  if (!opts?.skipSafetyFloor) {
+    const userText = lastUserText(messages);
+    const block = userText ? checkSafetyFloor(userText) : null;
+    if (block) return block.response;
+  }
+
   const providers = await chainForRequest(opts?.userId, {
     provider: opts?.provider,
     model: opts?.model,
@@ -550,6 +621,7 @@ export async function chatComplete(
         const json = (await res.json()) as {
           content?: { type: string; text?: string }[];
         };
+        noteServed(cfg);
         return (json.content ?? [])
           .map((b) => (b.type === "text" ? (b.text ?? "") : ""))
           .join("")
@@ -559,6 +631,7 @@ export async function chatComplete(
       const json = (await res.json()) as {
         choices?: { message?: { content?: string } }[];
       };
+      noteServed(cfg);
       return (json.choices?.[0]?.message?.content ?? "").trim();
     } catch (err) {
       const mapped = toProviderError(err, cfg.provider);

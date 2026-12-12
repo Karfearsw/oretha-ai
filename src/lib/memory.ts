@@ -48,7 +48,7 @@ export async function updateMemory(
         content: `CURRENT MEMORY.md:\n${file.content}\n\nEXCHANGE:\n${transcript}`,
       },
     ],
-    { maxTokens: 300, temperature: 0, userId: userId },
+    { maxTokens: 300, temperature: 0, userId: userId, skipSafetyFloor: true },
   );
 
   const newFacts = extracted
@@ -145,7 +145,7 @@ async function consolidateFacts(
       },
       { role: "user", content: factLines.join("\n") },
     ],
-    { maxTokens: 600, temperature: 0, userId: userId },
+    { maxTokens: 600, temperature: 0, userId: userId, skipSafetyFloor: true },
   );
 
   const merged = consolidated

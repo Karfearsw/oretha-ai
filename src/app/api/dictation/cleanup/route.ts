@@ -58,7 +58,7 @@ export async function POST(req: Request) {
         { role: "system", content: buildCleanupSystemPrompt(mode, vocabulary) },
         { role: "user", content: buildCleanupUserMessage(text) },
       ],
-      { userId: user.id, maxTokens: 2048, temperature: 0.2 },
+      { userId: user.id, maxTokens: 2048, temperature: 0.2, skipSafetyFloor: true },
     );
     if (!cleaned)
       return NextResponse.json(
