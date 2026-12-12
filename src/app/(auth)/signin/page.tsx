@@ -1,5 +1,6 @@
 import { OrethaMark } from "@/components/ui/OrethaMark";
 import { AuthForm } from "@/components/auth/AuthForm";
+import { PasskeySignInButton } from "@/components/passkeys/PasskeySignInButton";
 
 export default function SignInPage() {
   return (
@@ -13,7 +14,10 @@ export default function SignInPage() {
           The office kept moving while you were gone.
         </p>
       </div>
-      <AuthForm mode="signin" />
+      <div className="flex w-full flex-col gap-4">
+        <PasskeySignInButton />
+        <AuthForm mode="signin" />
+      </div>
     </main>
   );
 }

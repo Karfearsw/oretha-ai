@@ -38,6 +38,7 @@ import { Chip } from "@/components/ui/Chip";
 import { useSessionUser } from "@/components/layout/AppShell";
 import Link from "next/link";
 import { generateAgentFiles } from "@/lib/agentFiles";
+import { PasskeySettings } from "@/components/passkeys/PasskeySettings";
 
 const FILE_META: Record<string, { icon: typeof FileText; desc: string }> = {
   "IDENTITY.md": { icon: Fingerprint, desc: "Who she is" },
@@ -587,6 +588,8 @@ export default function ProfilePage() {
           />
         </div>
       </section>
+
+      <PasskeySettings />
 
       <section aria-label="API keys" className="flex flex-col gap-2.5">
         <h2 className="flex items-center gap-2 font-display text-[16px] font-bold text-cream">
