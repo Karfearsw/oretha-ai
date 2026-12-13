@@ -134,6 +134,12 @@ export default async function WelcomePage() {
               Inside your account
             </a>
             <Link
+              href="/pricing"
+              className="flex min-h-11 items-center rounded-full px-3 text-[14px] font-medium text-sand transition hover:text-cream"
+            >
+              Pricing
+            </Link>
+            <Link
               href="/signin"
               className="flex min-h-11 items-center rounded-full px-3 text-[14px] font-semibold text-cream transition hover:text-gold"
             >
@@ -396,6 +402,12 @@ export default async function WelcomePage() {
               className="flex min-h-11 items-center text-[13.5px] font-medium text-sand transition hover:text-cream"
             >
               Koloqua
+            </Link>
+            <Link
+              href="/pricing"
+              className="flex min-h-11 items-center rounded-full px-3 text-[14px] font-medium text-sand transition hover:text-cream"
+            >
+              Pricing
             </Link>
             <Link
               href="/signin"
