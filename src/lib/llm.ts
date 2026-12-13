@@ -157,6 +157,17 @@ export function llmConfigured(): boolean {
   return chain().length > 0;
 }
 
+/**
+ * Whether THIS user can chat: env keys OR their own stored BYOK key.
+ * llmConfigured() alone blocked BYOK-only users when no env key was set
+ * (2026-12-12 chat fix) even though chainForUser would serve them.
+ */
+export async function llmConfiguredForUser(
+  userId?: string | null,
+): Promise<boolean> {
+  return (await chainForUser(userId)).length > 0;
+}
+
 export interface LlmChainInfo {
   configured: boolean;
   primary: { provider: string; model: string } | null;
