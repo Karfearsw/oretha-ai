@@ -16,6 +16,16 @@ import {
   toProviderError,
   type ProviderErrorCode,
 } from "@/lib/providerErrors";
+import {
+  completeChatUsage,
+  getEntitlement,
+  releaseChatUsage,
+  reserveChatUsage,
+  type ChatReservation,
+} from "@/lib/billing";
+import { PlanLimitError } from "@/lib/plans";
+import { FreeTierBusyError, freePoolConfigs } from "@/lib/freePool";
+import { getUserLlmSettings } from "@/lib/userLlm";
 
 const MAX_TOOL_TURNS = 3;
 
@@ -33,6 +43,12 @@ const ERROR_ROLE = "assistant-error";
  * (streamChatWithTools / chatComplete with override-aware chain
  * resolution) — the same layer behind POST /api/model/chat. This
  * route adds thread persistence + the tool loop on top of it.
+ *
+ * Plan gate (free-tier billing): one daily message is reserved before
+ * anything is persisted, so a limit hit never leaves a dangling user
+ * message. BYOK is unmetered. The reservation is released when the
+ * provider fails before producing a reply and completed when a reply
+ * lands. Free-plan calls route through the pooled free providers.
  *
  * Failure contract (2026-12-12): if the provider fails before the
  * first token, the response is JSON { error: <safe code>, message }
@@ -64,9 +80,37 @@ export async function POST(req: Request) {
   if (!thread)
     return NextResponse.json({ error: "not_found" }, { status: 404 });
 
+  // Plan gate + daily metering before anything is persisted, so a
+  // limit hit never leaves a dangling user message. BYOK is unmetered.
+  const entitlement = await getEntitlement(user.id);
+  const llmSettings = await getUserLlmSettings(user.id).catch(() => null);
+  let reservation: ChatReservation;
+  try {
+    reservation = await reserveChatUsage(user.id, {
+      hasByok: Boolean(llmSettings?.hasKey),
+    });
+  } catch (err) {
+    if (err instanceof PlanLimitError) {
+      return NextResponse.json(
+        { error: err.code, message: err.message, plan: err.plan, limit: err.limit },
+        { status: 429 },
+      );
+    }
+    throw err;
+  }
+
   /* BYOK-aware: a user with only their own stored key can chat even
-   * when no env key exists. */
-  if (!(await llmConfiguredForUser(user.id))) {
+   * when no env key exists. Plan-aware: a free-plan user is served by
+   * the pooled free providers. A free plan with a configured but
+   * exhausted pool is NOT "not configured" — it falls through to the
+   * preflight, which raises the honest free-tier-busy error. */
+  const poolExhaustedCase =
+    entitlement.plan === "free" && freePoolConfigs().length > 0;
+  if (
+    !poolExhaustedCase &&
+    !(await llmConfiguredForUser(user.id, entitlement.plan))
+  ) {
+    await releaseChatUsage(user.id, reservation);
     const message = humanMessageForCode("not_configured");
     await persistTurn(thread.id, text, body.retry === true, {
       role: ERROR_ROLE,
@@ -122,6 +166,7 @@ export async function POST(req: Request) {
 
       for await (const ev of streamChatWithTools(llmMessages, tools, {
         userId: userId,
+        plan: entitlement.plan,
       })) {
         if (ev.type === "text") {
           turnText += ev.delta;
@@ -163,6 +208,19 @@ export async function POST(req: Request) {
   try {
     first = await gen.next();
   } catch (err) {
+    await releaseChatUsage(user.id, reservation);
+    if (err instanceof FreeTierBusyError) {
+      console.error("[chat] free pool exhausted before first token");
+      await prisma.message
+        .create({
+          data: { threadId: thread.id, role: ERROR_ROLE, content: err.message },
+        })
+        .catch((e) => console.error("[chat] error-turn persist failed:", e));
+      return NextResponse.json(
+        { error: err.code, message: err.message },
+        { status: 429 },
+      );
+    }
     const code: ProviderErrorCode = toProviderError(err).code;
     console.error("[chat] provider failed before first token:", code);
     const message = humanMessageForCode(code);
@@ -194,9 +252,14 @@ export async function POST(req: Request) {
         const code = toProviderError(err).code;
         console.error("[chat] stream failed mid-reply:", code);
         if (!full) {
+          await releaseChatUsage(user.id, reservation);
           /* Failed with nothing shown yet (e.g. tool turn) — persist
-           * the failed turn and stream its message. */
-          const message = humanMessageForCode(code);
+           * the failed turn and stream its message. Free-pool
+           * exhaustion keeps its own honest message. */
+          const message =
+            err instanceof FreeTierBusyError
+              ? err.message
+              : humanMessageForCode(code);
           full = message;
           controller.enqueue(encoder.encode(message));
           await prisma.message
@@ -209,6 +272,7 @@ export async function POST(req: Request) {
           full = ""; // already persisted as the error turn
         }
       } finally {
+        if (full.trim()) await completeChatUsage(user.id, reservation);
         controller.close();
         if (full.trim()) {
           try {

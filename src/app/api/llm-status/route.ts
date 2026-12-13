@@ -86,6 +86,10 @@ export async function GET(req: Request) {
       ? (userSettings?.model ?? null)
       : (info.primary?.model ?? process.env.LLM_MODEL ?? null),
     fallbacks: info.fallbacks,
+    // Stitched free pool: configured providers + caps (no keys), and
+    // which provider/tier served the most recent call.
+    freePool: info.freePool,
+    lastServed: info.lastServed,
     source: usingUserKey ? "user" : info.configured ? "server" : "none",
     // Tinker Local (self-hosted Docker): lets Settings show the
     // local-mode card. Disabled/false on cloud deployments.
