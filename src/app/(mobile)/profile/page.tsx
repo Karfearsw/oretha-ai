@@ -139,6 +139,7 @@ export default function ProfilePage() {
     model: string | null;
     source: "user" | "server" | "none";
     probe: string | null;
+    tier?: "free" | null;
   }
   const PROVIDER_DISPLAY: Record<string, string> = {
     meta: "Meta",
@@ -816,6 +817,8 @@ export default function ProfilePage() {
               Every model provider, and which key answers for it. Check
               health asks each configured provider if its key still works —
               no completions spent.
+              {providerHealth.some((p) => p.tier === "free") &&
+                " The free tier is the safety net: basic chat keeps answering on it when the main provider is down, within its daily limits."}
             </p>
             {providerHealth.map((p) => (
               <div
@@ -834,6 +837,7 @@ export default function ProfilePage() {
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
+                  {p.tier === "free" && <Chip tone="complete">Free tier</Chip>}
                   {p.source === "user" ? (
                     <Chip tone="gold">Your key</Chip>
                   ) : p.source === "server" ? (
