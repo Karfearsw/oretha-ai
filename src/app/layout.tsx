@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Inter, Space_Grotesk, JetBrains_Mono } from "next/font/google";
 import { IOS_SPLASH_DEVICES, splashFile, splashFileLandscape, splashMedia } from "@/lib/iosDevices";
 import { GLASS_INIT_SCRIPT } from "@/lib/glass";
+import { ServiceWorkerRegister } from "@/components/pwa/ServiceWorkerRegister";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
@@ -94,6 +95,7 @@ export default function RootLayout({
           <i />
         </div>
         {children}
+        <ServiceWorkerRegister />
       </body>
     </html>
   );
