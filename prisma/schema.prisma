@@ -56,6 +56,9 @@ model User {
   billingSubscription BillingSubscription?
   usageDays UsageDay[]
   cryptoInvoices CryptoInvoice[]
+  pilotDevices PilotDevice[]
+  pilotSessions PilotSession[]
+  pilotUsageDays PilotUsageDay[]
 }
 
 model AgentFile {
@@ -584,4 +587,72 @@ model CryptoInvoice {
   user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, status, createdAt])
+}
+
+/* ── Oretha Pilot (computer use, Phase 1) ──────────────────────────
+ * Sessions + action transcript only. Screen frames are NEVER stored:
+ * they pass through the step endpoint transiently (in-memory preview
+ * cache with a short TTL) and are gone. Device tokens are hashed. */
+
+model PilotDevice {
+  id          String    @id @default(cuid())
+  userId      String
+  name        String    @default("Windows PC")
+  tokenHash   String    @unique
+  lastSeenAt  DateTime?
+  createdAt   DateTime  @default(now())
+  revokedAt   DateTime?
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessions    PilotSession[]
+
+  @@index([userId, revokedAt])
+}
+
+model PilotSession {
+  id            String    @id @default(cuid())
+  userId        String
+  deviceId      String?
+  // active | paused | awaiting_approval | done | stopped | error
+  status        String    @default("active")
+  instruction   String
+  route         String    @default("free-pool") // tinker-ollama | byok | paid | free-pool | mock
+  model         String?
+  startedAt     DateTime  @default(now())
+  lastHeartbeatAt DateTime @default(now())
+  endedAt       DateTime?
+  stopReason    String?
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device        PilotDevice? @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  actions       PilotAction[]
+
+  @@index([userId, startedAt])
+  @@index([deviceId, status])
+}
+
+model PilotAction {
+  id          String   @id @default(cuid())
+  sessionId   String
+  seq         Int
+  kind        String   // click|double_click|right_click|move|scroll|type|key|wait|done|ask|blocked|approval_requested|approved|denied|instruction|interrupt|stop
+  summary     String
+  detailJson  String?
+  gated       Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  session     PilotSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, seq])
+  @@index([sessionId, createdAt])
+}
+
+model PilotUsageDay {
+  id            String   @id @default(cuid())
+  userId        String
+  day           String   // UTC YYYY-MM-DD
+  secondsUsed   Int      @default(0)
+  actionsUsed   Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, day])
 }

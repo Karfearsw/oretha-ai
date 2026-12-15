@@ -28,3 +28,17 @@ codegen-units = 1
 lto = true
 opt-level = "s"
 strip = true
+
+# Oretha Pilot companion
+tauri-plugin-global-shortcut = "2"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+
+[target.'cfg(windows)'.dependencies]
+enigo = "0.2"
+xcap = "0.2"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+base64 = "0.22"
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+] }

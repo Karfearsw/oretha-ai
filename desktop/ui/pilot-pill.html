@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Oretha Pilot</title>
+<style>
+  body { margin:0; background:#0A0A0C; color:#f5efe0; font:14px/1.45 system-ui, sans-serif; }
+  main { padding:16px; }
+  h1 { font-size:17px; margin:0 0 4px; }
+  .sub { color:#cfc7ae; margin:0 0 12px; font-size:13px; }
+  #status { background:#17171c; border:1px solid rgba(212,160,23,.4); border-radius:12px; padding:10px 12px; min-height:40px; }
+  label { display:block; font-weight:600; margin:12px 0 6px; }
+  input, textarea { width:100%; box-sizing:border-box; min-height:44px; padding:10px 12px; border-radius:12px; border:1px solid rgba(212,160,23,.55); background:#17171c; color:#f5efe0; font-size:14px; }
+  .row { display:flex; gap:8px; margin-top:12px; }
+  button { flex:1; min-height:44px; border:0; border-radius:12px; background:#D4A017; color:#141005; font-weight:700; font-size:14px; cursor:pointer; padding:0 10px; }
+  button.secondary { background:transparent; color:#f5efe0; border:1px solid rgba(255,255,255,.25); }
+  button.stop { background:#b91c1c; color:#fff; }
+  button:disabled { opacity:.5; cursor:default; }
+  #approval { display:none; margin-top:12px; border:1px solid #D4A017; border-radius:12px; padding:12px; }
+  #error { color:#ffb4a2; min-height:20px; margin-top:10px; }
+  .hint { color:#cfc7ae; font-size:12px; margin-top:10px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Oretha Pilot</h1>
+  <p class="sub">Pilot drives this PC only while a session runs. Stop halts it instantly (or Ctrl+Alt+S anywhere).</p>
+  <div id="status" role="status">Loading…</div>
+
+  <section id="pairSection">
+    <label for="code">Pairing code from Oretha</label>
+    <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="8-character code" />
+    <label for="server">Oretha server (Tinker: your local address)</label>
+    <input id="server" autocomplete="off" spellcheck="false" placeholder="https://aioretha.app" />
+    <div class="row"><button id="pair" type="button">Pair this PC</button></div>
+  </section>
+
+  <section id="runSection" style="display:none">
+    <label for="instruction">What should Pilot do?</label>
+    <textarea id="instruction" rows="3" placeholder="Example: Open my downloads folder and sort it by date"></textarea>
+    <div class="row">
+      <button id="start" type="button">Start</button>
+      <button id="pause" type="button" class="secondary">Pause</button>
+      <button id="stop" type="button" class="stop">Stop</button>
+    </div>
+    <div class="row">
+      <button id="interrupt" type="button" class="secondary">Interrupt with new instruction</button>
+    </div>
+  </section>
+
+  <section id="approval" aria-live="polite">
+    <strong>Pilot is paused for your approval</strong>
+    <p id="approvalText"></p>
+    <div class="row">
+      <button id="approve" type="button">Approve this step</button>
+      <button id="deny" type="button" class="secondary">Decline</button>
+    </div>
+  </section>
+
+  <div id="error" role="alert"></div>
+  <p class="hint">Pilot never types passwords or codes and never approves Windows security prompts. Frames are processed live and never stored.</p>
+</main>
+<script>
+  const invoke = window.__TAURI__.core.invoke;
+  const listen = window.__TAURI__.event.listen;
+  const $ = (id) => document.getElementById(id);
+  const CONSENT_VERSION = 1;
+
+  function render(s) {
+    $('status').textContent = s.message;
+    $('pairSection').style.display = s.paired ? 'none' : 'block';
+    $('runSection').style.display = s.paired ? 'block' : 'none';
+    $('start').disabled = s.running;
+    $('pause').textContent = s.paused ? 'Resume' : 'Pause';
+    if (s.approval) {
+      $('approval').style.display = 'block';
+      $('approvalText').textContent = s.approval.reason + ' Next step: ' + s.approval.summary;
+    } else {
+      $('approval').style.display = 'none';
+    }
+  }
+  async function call(cmd, args) {
+    $('error').textContent = '';
+    try {
+      const result = await invoke(cmd, args || {});
+      if (result && typeof result === 'object' && 'message' in result) render(result);
+      return result;
+    } catch (e) {
+      $('error').textContent = String(e);
+    }
+  }
+  $('pair').onclick = () => call('pilot_pair', {
+    code: $('code').value.trim(),
+    serverUrl: $('server').value.trim() || null,
+  });
+  $('start').onclick = () => call('pilot_start', {
+    instruction: $('instruction').value.trim(),
+    consentVersion: CONSENT_VERSION,
+  });
+  $('pause').onclick = async () => {
+    const s = await invoke('pilot_status');
+    await call(s.paused ? 'pilot_resume' : 'pilot_pause');
+    render(await invoke('pilot_status'));
+  };
+  $('stop').onclick = async () => { await call('pilot_stop'); render(await invoke('pilot_status')); };
+  $('interrupt').onclick = () => call('pilot_interrupt', { instruction: $('instruction').value.trim() });
+  $('approve').onclick = async () => { await call('pilot_decide', { approve: true }); render(await invoke('pilot_status')); };
+  $('deny').onclick = async () => { await call('pilot_decide', { approve: false }); render(await invoke('pilot_status')); };
+
+  listen('pilot-status', (event) => render(event.payload));
+  invoke('pilot_status').then(render);
+</script>
+</body>
+</html>
