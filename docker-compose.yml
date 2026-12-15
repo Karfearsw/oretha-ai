@@ -1,0 +1,102 @@
+# Tinker Local (beta) — Oretha on your own computer.
+#
+# Start:   cp .env.tinker.example .env.tinker   (then edit if you like)
+#          docker compose --env-file .env.tinker --profile init up -d
+#          docker compose --env-file .env.tinker up -d   # later runs
+# Open:    http://localhost:3000
+# Stop:    docker compose down                  (your data stays in volumes)
+#
+# Everything binds to localhost by default. Do not expose these ports
+# to the internet without authentication and HTTPS in front of them.
+
+name: oretha-tinker
+
+services:
+  oretha:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: oretha-tinker:local
+    restart: unless-stopped
+    env_file:
+      - path: .env.tinker
+        required: false
+    environment:
+      # Only the mode flag is fixed here. Everything else comes from
+      # .env.tinker (env_file above) or entrypoint local defaults, so
+      # editing .env.tinker actually takes effect.
+      ORETHA_TINKER: "1"
+    ports:
+      # Localhost only: Oretha is reachable from this computer, not
+      # from your network or the internet.
+      - "127.0.0.1:${ORETHA_PORT:-3000}:3000"
+    volumes:
+      # Accounts, chats, agent files, tasks — the local database.
+      - oretha-data:/data
+    depends_on:
+      ollama:
+        condition: service_healthy
+
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    environment:
+      # Cloud features stay off in Tinker mode. Only these two values
+      # are passed in — Ollama never sees your Oretha secrets/keys.
+      OLLAMA_NO_CLOUD: "1"
+      OLLAMA_KEEP_ALIVE: "${OLLAMA_KEEP_ALIVE:-10m}"
+    volumes:
+      # Downloaded models survive container updates/removal.
+      - ollama-models:/root/.ollama
+    # No host port by default: only the Oretha container can reach
+    # Ollama. Uncomment to use the Ollama API from this computer too.
+    # ports:
+    #   - "127.0.0.1:11434:11434"
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 12
+    # NVIDIA GPU (Linux/Windows Docker Desktop): uncomment all five
+    # lines below. Needs a current NVIDIA driver; on Linux also the
+    # NVIDIA Container Toolkit. CPU-only works without this, slower.
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+    # AMD GPU on Linux: change the image to ollama/ollama:rocm and add:
+    # devices:
+    #   - /dev/kfd
+    #   - /dev/dri
+
+  # First-run model download. Runs only with `--profile init`, pulls
+  # the configured model into the ollama-models volume, then exits.
+  # Re-running it is safe (already-downloaded models are kept).
+  model-init:
+    image: curlimages/curl:8.11.1
+    profiles: ["init"]
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      # Only the model name — no secrets reach this container.
+      OLLAMA_MODEL: "${OLLAMA_MODEL:-qwen3:4b}"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        OLLAMA_MODEL="$${OLLAMA_MODEL:-qwen3:4b}"
+        echo "Downloading local model $$OLLAMA_MODEL (first run can take a while)…"
+        curl --fail --show-error --retry 30 --retry-delay 2 --retry-connrefused \
+          -X POST http://ollama:11434/api/pull \
+          -H 'Content-Type: application/json' \
+          -d "{\"name\":\"$$OLLAMA_MODEL\",\"stream\":false}"
+        echo
+        echo "Model ready: $$OLLAMA_MODEL"
+
+volumes:
+  oretha-data:
+  ollama-models:

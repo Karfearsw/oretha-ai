@@ -29,6 +29,7 @@ import {
   Volume2,
   VolumeX,
   Wand2,
+  Download,
 } from "lucide-react";
 import { Sheet } from "@/components/ui/Sheet";
 import { ForgeBuilder } from "@/components/forge/ForgeBuilder";
@@ -39,7 +40,11 @@ import { AgentRunRow } from "@/components/hub/AgentRunRow";
 import { OrethaMark } from "@/components/ui/OrethaMark";
 import { Chip } from "@/components/ui/Chip";
 import { generateAgentFiles } from "@/lib/agentFiles";
-import { HUMAN_ERROR_MESSAGE } from "@/lib/providerErrors";
+import {
+  HUMAN_ERROR_MESSAGE,
+  codeNeedsOwnKey,
+  type ProviderErrorCode,
+} from "@/lib/providerErrors";
 import { useSessionUser } from "@/components/layout/AppShell";
 import type { ChatMessage } from "@/lib/types";
 
@@ -74,6 +79,10 @@ interface UiMessage {
   text: string;
   time: string;
   toolLabel?: string;
+  /* Failed turn (2026-12-12): safe error code + the user text to
+   * retry, so the bubble can offer Retry / add-your-own-key. */
+  errorCode?: ProviderErrorCode | "network" | "idle_timeout";
+  retryText?: string;
 }
 
 function nowLabel() {
@@ -229,18 +238,31 @@ export default function ChatRoomPage() {
         const r = await fetch(`/api/threads/${id}/messages`);
         if (!r.ok) return setLoaded(true);
         const d = await r.json();
+        const rows = (d.messages ?? []) as {
+          id: string;
+          role: string;
+          content: string;
+          createdAt: string;
+        }[];
         setMessages(
-          (d.messages ?? []).map(
-            (m: { id: string; role: string; content: string; createdAt: string }) => ({
-              id: m.id,
-              role: m.role === "user" ? "user" : "oretha",
-              text: m.content,
-              time: new Date(m.createdAt).toLocaleTimeString("en-US", {
-                hour: "numeric",
-                minute: "2-digit",
-              }),
+          rows.map((m, i) => ({
+            id: m.id,
+            role: m.role === "user" ? "user" : "oretha",
+            text: m.content,
+            time: new Date(m.createdAt).toLocaleTimeString("en-US", {
+              hour: "numeric",
+              minute: "2-digit",
             }),
-          ),
+            ...(m.role === "assistant-error"
+              ? {
+                  errorCode: "unavailable" as const,
+                  retryText:
+                    i > 0 && rows[i - 1].role === "user"
+                      ? rows[i - 1].content
+                      : undefined,
+                }
+              : {}),
+          })),
         );
       } catch {
         /* keep whatever we have */
@@ -272,41 +294,97 @@ export default function ChatRoomPage() {
     setBusy(false);
   };
 
-  const send = () => {
-    const text = input.trim();
+  /* Send (or retry a failed turn). Failure contract (2026-12-12):
+   * provider failures arrive as JSON { error: <safe code>, message }
+   * and render as an error bubble with Retry (+ add-your-own-key for
+   * billing/key/config), 401 routes to sign-in, 403 to setup, and a
+   * 45s idle gap mid-stream aborts instead of spinning forever. */
+  const send = (retryText?: string) => {
+    const text = (retryText ?? input).trim();
     if (!text || busy) return;
+    const isRetry = retryText !== undefined;
 
-    setMessages((m) => [
-      ...m,
-      { id: `u${Date.now()}`, role: "user", text, time: nowLabel() },
-    ]);
-    setInput("");
+    if (isRetry) {
+      /* Drop the failed bubble locally; the server replaces its
+       * persisted error turn without duplicating the user message. */
+      setMessages((m) => {
+        const idx = [...m]
+          .reverse()
+          .findIndex((x) => x.errorCode && x.retryText === text);
+        if (idx === -1) return m;
+        const copy = [...m];
+        copy.splice(m.length - 1 - idx, 1);
+        return copy;
+      });
+    } else {
+      setMessages((m) => [
+        ...m,
+        { id: `u${Date.now()}`, role: "user", text, time: nowLabel() },
+      ]);
+      setInput("");
+    }
     setBusy(true);
     setStreaming("");
 
     const controller = new AbortController();
     abortRef.current = controller;
+    let idleTimer: ReturnType<typeof setTimeout> | null = null;
+    let idleAborted = false;
+    const armIdle = () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => {
+        idleAborted = true;
+        controller.abort();
+      }, 45_000);
+    };
+    armIdle();
+
+    let settled: UiMessage | null = null;
+    const fail = (
+      code: UiMessage["errorCode"],
+      message: string,
+    ): UiMessage => ({
+      id: `e${Date.now()}`,
+      role: "oretha",
+      text: message,
+      time: nowLabel(),
+      errorCode: code,
+      retryText: text,
+    });
 
     fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ threadId, message: text }),
+      body: JSON.stringify({ threadId, message: text, retry: isRetry }),
       signal: controller.signal,
     })
       .then(async (res) => {
-        if (res.status === 503) {
-          // R0.2: one human message for every provider failure — server
-          // config detail stays out of the chat. Diagnosis lives in
-          // /api/llm-status and the operator alert.
-          setStreaming(HUMAN_ERROR_MESSAGE);
+        if (res.status === 401) {
+          router.push("/signin");
+          return;
+        }
+        if (res.status === 403) {
+          router.push("/setup");
           return;
         }
         if (res.status === 404) {
-          setStreaming("This chat went missing on my end. Start a new one?");
+          settled = fail(
+            "unavailable",
+            "This chat went missing on my end. Start a new one?",
+          );
           return;
         }
-        if (!res.ok || !res.body) {
-          setStreaming(HUMAN_ERROR_MESSAGE);
+        if (!res.ok) {
+          const data = (await res.json().catch(() => null)) as {
+            error?: string;
+            message?: string;
+          } | null;
+          const code = (data?.error ?? "unavailable") as ProviderErrorCode;
+          settled = fail(code, data?.message ?? HUMAN_ERROR_MESSAGE);
+          return;
+        }
+        if (!res.body) {
+          settled = fail("unavailable", HUMAN_ERROR_MESSAGE);
           return;
         }
         const reader = res.body.getReader();
@@ -315,35 +393,45 @@ export default function ChatRoomPage() {
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
+          armIdle();
           acc += decoder.decode(value, { stream: true });
           setStreaming(acc);
         }
-        if (!acc.trim()) {
-          setStreaming(HUMAN_ERROR_MESSAGE);
-        }
+        settled = acc.trim()
+          ? {
+              id: `o${Date.now()}`,
+              role: "oretha",
+              text: acc,
+              time: nowLabel(),
+            }
+          : fail("unavailable", HUMAN_ERROR_MESSAGE);
       })
       .catch((err) => {
-        if ((err as Error).name === "AbortError") return;
-        setStreaming("Network dropped mid-thought. Try that again.");
+        if ((err as Error).name === "AbortError") {
+          if (idleAborted) {
+            settled = fail(
+              "idle_timeout",
+              "The reply stalled and I stopped waiting. Your message is saved — retry when you're ready.",
+            );
+          }
+          return;
+        }
+        settled = fail(
+          "network",
+          "Network dropped mid-thought. Your message may not have saved — retry to resend.",
+        );
       })
       .finally(() => {
+        if (idleTimer) clearTimeout(idleTimer);
         abortRef.current = null;
         setBusy(false);
-        setStreaming((current) => {
-          if (current !== null) {
-            setMessages((m) => [
-              ...m,
-              {
-                id: `o${Date.now()}`,
-                role: "oretha",
-                text: current,
-                time: nowLabel(),
-              },
-            ]);
-            if (speakRepliesRef.current) speakAloud(current);
-          }
-          return null;
-        });
+        setStreaming(null);
+        if (settled) {
+          const done = settled;
+          setMessages((m) => [...m, done]);
+          if (!done.errorCode && speakRepliesRef.current)
+            speakAloud(done.text);
+        }
       });
   };
 
@@ -484,10 +572,10 @@ export default function ChatRoomPage() {
     "";
 
   return (
-    <main className="relative flex min-h-dvh flex-col">
+    <main className="relative flex min-h-dvh flex-col min-[600px]:h-dvh min-[600px]:min-h-0">
       {/* Header */}
       <header className="glass-bar pad-safe-top sticky top-0 z-20">
-        <div className="flex items-center justify-between px-4 pb-2 pt-2">
+        <div className="flex items-center justify-between px-4 pb-2 pt-2 min-[600px]:px-6">
           <Link
             href="/chats"
             aria-label="Close chat"
@@ -515,15 +603,16 @@ export default function ChatRoomPage() {
             <Ellipsis size={20} />
           </button>
         </div>
-        <div className="px-4 pb-2">
+        <div className="px-4 pb-2 min-[600px]:px-6"><div className="mx-auto max-w-[36rem]">
           <SegmentedControl items={SEGMENTS} value={seg} onChange={setSeg} iconOnly />
+          </div>
         </div>
       </header>
 
       {/* Body */}
-      <div ref={listRef} className="no-scrollbar flex-1 overflow-y-auto px-4 pb-4">
+      <div ref={listRef} className="no-scrollbar flex-1 overflow-y-auto px-4 pb-4 min-[600px]:min-h-0 min-[600px]:px-6">
         {seg === "activity" && (
-          <div className="flex flex-col gap-3 pt-2">
+          <div className="mx-auto flex w-full max-w-[56rem] flex-col gap-3 pt-2">
             <p className="text-center text-[11px] font-medium uppercase tracking-widest text-clay">
               Today
             </p>
@@ -545,7 +634,15 @@ export default function ChatRoomPage() {
               </p>
             )}
             {messages.map((m) => (
-              <MessageBubble key={m.id} message={m} />
+              <MessageBubble
+                key={m.id}
+                message={m}
+                onRetry={
+                  m.errorCode && m.retryText && !busy
+                    ? () => send(m.retryText)
+                    : undefined
+                }
+              />
             ))}
             {streaming !== null && streaming !== "" && (
               <MessageBubble
@@ -637,7 +734,7 @@ export default function ChatRoomPage() {
 
       {/* Composer */}
       <div
-        className="sticky bottom-0 z-20 bg-gradient-to-t from-canvas via-canvas to-transparent px-4 pb-4 pt-2"
+        className="sticky bottom-0 z-20 bg-gradient-to-t from-canvas via-canvas to-transparent px-4 pb-4 pt-2 min-[600px]:px-6"
         style={{ paddingBottom: "calc(16px + var(--safe-bottom))" }}
       >
         {llmReady === false && (
@@ -650,7 +747,7 @@ export default function ChatRoomPage() {
             {voiceNote}
           </p>
         )}
-        <div className="flex items-center gap-2 rounded-full border border-white/10 bg-elevated py-1.5 pl-3 pr-1.5">
+        <div className="mx-auto flex max-w-[48rem] items-center gap-2 rounded-full border border-white/10 bg-elevated py-1.5 pl-3 pr-1.5">
           <button
             aria-label="Quick actions"
             onClick={() => setPlusOpen(true)}
@@ -685,7 +782,7 @@ export default function ChatRoomPage() {
           </button>
           <motion.button
             whileTap={{ scale: 0.9 }}
-            onClick={busy ? stop : send}
+            onClick={busy ? stop : () => send()}
             aria-label={busy ? "Stop" : "Send"}
             className={`flex h-10 w-10 items-center justify-center rounded-full ${busy ? "bg-white text-canvas" : input.trim() ? "bg-gradient-to-br from-gold to-violet text-canvas" : "bg-white/10 text-clay"}`}
           >
@@ -846,6 +943,37 @@ export default function ChatRoomPage() {
             </span>
           </button>
 
+          <div className="flex gap-2.5">
+            <a
+              href={`/api/threads/${threadId}/export?format=md`}
+              download
+              onClick={() => setOptionsOpen(false)}
+              className="flex flex-1 items-center gap-3 rounded-[16px] border border-white/8 bg-elevated p-4 transition active:scale-[0.98]"
+            >
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/10 text-cream">
+                <Download size={18} />
+              </span>
+              <span>
+                <span className="block text-[14.5px] font-semibold text-cream">Export Markdown</span>
+                <span className="block text-[12px] text-sand">Download this chat as .md</span>
+              </span>
+            </a>
+            <a
+              href={`/api/threads/${threadId}/export?format=json`}
+              download
+              onClick={() => setOptionsOpen(false)}
+              className="flex flex-1 items-center gap-3 rounded-[16px] border border-white/8 bg-elevated p-4 transition active:scale-[0.98]"
+            >
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/10 text-cream">
+                <Download size={18} />
+              </span>
+              <span>
+                <span className="block text-[14.5px] font-semibold text-cream">Export JSON</span>
+                <span className="block text-[12px] text-sand">Download this chat as .json</span>
+              </span>
+            </a>
+          </div>
+
           <button
             onClick={clearMessages}
             className="flex items-center gap-3.5 rounded-[16px] border border-white/8 bg-elevated p-4 text-left transition active:scale-[0.98]"
@@ -892,15 +1020,24 @@ export default function ChatRoomPage() {
   );
 }
 
-function MessageBubble({ message }: { message: UiMessage }) {
+function MessageBubble({
+  message,
+  onRetry,
+}: {
+  message: UiMessage;
+  onRetry?: () => void;
+}) {
   const isUser = message.role === "user";
+  const isError = Boolean(message.errorCode);
   return (
     <div className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
       <div
-        className={`max-w-[82%] rounded-[20px] px-4 py-2.5 text-[15px] leading-relaxed ${
+        className={`max-w-[82%] rounded-[20px] px-4 py-2.5 text-[15px] leading-relaxed min-[840px]:max-w-[42rem] ${
           isUser
             ? "rounded-br-[8px] bg-bubble text-cream"
-            : "rounded-bl-[8px] bg-elevated text-cream"
+            : isError
+              ? "rounded-bl-[8px] border border-alert/30 bg-alert/10 text-cream"
+              : "rounded-bl-[8px] bg-elevated text-cream"
         }`}
       >
         {message.toolLabel && (
@@ -909,6 +1046,26 @@ function MessageBubble({ message }: { message: UiMessage }) {
           </Chip>
         )}
         {message.text}
+        {isError && (onRetry || codeNeedsOwnKey(message.errorCode as ProviderErrorCode)) && (
+          <span className="mt-2.5 flex flex-wrap gap-2">
+            {onRetry && (
+              <button
+                onClick={onRetry}
+                className="rounded-full bg-gold px-3.5 py-1.5 text-[12.5px] font-bold text-canvas transition active:scale-95"
+              >
+                Retry
+              </button>
+            )}
+            {codeNeedsOwnKey(message.errorCode as ProviderErrorCode) && (
+              <Link
+                href="/profile"
+                className="rounded-full border border-gold/40 px-3.5 py-1.5 text-[12.5px] font-semibold text-gold transition active:scale-95"
+              >
+                Add your own key
+              </Link>
+            )}
+          </span>
+        )}
       </div>
     </div>
   );

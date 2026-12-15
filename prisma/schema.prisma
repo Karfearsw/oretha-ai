@@ -42,9 +42,20 @@ model User {
   tasks      Task[]
   workflows  Workflow[]
   connectors Connector[]
+  connectorOAuthStates ConnectorOAuthState[]
   passkeys   PasskeyCredential[]
   passkeyChallenges PasskeyChallenge[]
   handoffCodes AuthHandoffCode[]
+  museDashboardProfile MuseDashboardProfile?
+  museAreaScores MuseAreaScore[]
+  museBlockCompletions MuseBlockCompletion[]
+  museDayEntries MuseDayEntry[]
+  museLeads MuseLead[]
+  museStandingRules MuseStandingRule[]
+  museDeskStates MuseDeskState[]
+  billingSubscription BillingSubscription?
+  usageDays UsageDay[]
+  cryptoInvoices CryptoInvoice[]
 }
 
 model AgentFile {
@@ -187,20 +198,50 @@ model WorkflowRun {
  * BYOK-LLM keys). One row per user per service kind. */
 
 model Connector {
-  id           String    @id @default(cuid())
-  userId       String
-  kind         String
-  tokenCipher  String
-  iv           String
-  authTag      String
-  meta         String    @default("{}")
-  lastSyncAt   DateTime?
-  lastSyncInfo String?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
-  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id             String    @id @default(cuid())
+  userId         String
+  kind           String
+  authType       String    @default("api_key")
+  status         String    @default("connected")
+  tokenCipher    String
+  iv             String
+  authTag        String
+  meta           String    @default("{}")
+  scopes         String    @default("[]")
+  accountId      String?
+  accountLabel   String?
+  expiresAt      DateTime?
+  lastHealthAt   DateTime?
+  lastHealthInfo String?
+  lastSyncAt     DateTime?
+  lastSyncInfo   String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, kind])
+  @@index([userId, status])
+}
+
+/* Short-lived OAuth state for connector consent flows. The browser only
+ * receives a random state value; its SHA-256 hash is the row id. The PKCE
+ * verifier is encrypted with the same AES-256-GCM scheme as connector
+ * credentials and the row is deleted on first callback presentation. */
+model ConnectorOAuthState {
+  id                 String   @id
+  userId             String
+  provider           String
+  services           String   @default("[]")
+  requestedScopes    String   @default("[]")
+  codeVerifierCipher String
+  iv                 String
+  authTag            String
+  expiresAt          DateTime
+  createdAt          DateTime @default(now())
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, provider, expiresAt])
+  @@index([expiresAt])
 }
 
 /* ── Operator alert cooldown (Epic 0 / R0.4) ─────────────────────────
@@ -294,4 +335,253 @@ model AuthHandoffAttempt {
   updatedAt   DateTime  @updatedAt
 
   @@index([updatedAt])
+}
+
+/* ── Muse Dashboard (signed-in, saved to account) ───────────────────
+ * Normalized by date so calendars and score history can be queried by
+ * range. Dates are local calendar dates (YYYY-MM-DD strings), not
+ * instants: a block completed "today" belongs to the user's day even
+ * when the server is in another timezone. Coins and level are derived
+ * from MuseBlockCompletion rows rather than stored counters, so the
+ * ledger cannot drift from the completions that earned it. The only
+ * JSON blob is setupAnswers: seven free-text answers whose shape is a
+ * product questionnaire, validated key-by-key in the API. */
+model MuseDashboardProfile {
+  id               String    @id @default(cuid())
+  userId           String    @unique
+  setupAnswers     String    @default("{}")
+  setupCompletedAt DateTime?
+  setupSkippedAt   DateTime?
+  gardenPhase      String    @default("WATER") // WATER | ROOTS | BLOOM | HARVEST
+  seasonStartedOn  String? // YYYY-MM-DD
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model MuseAreaScore {
+  id        String   @id @default(cuid())
+  userId    String
+  area      String // wealth | health | relationships | intellect | spiritual | emotions
+  score     Int // 0–100, user-set
+  date      String // YYYY-MM-DD
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, area, date])
+  @@index([userId, date])
+}
+
+model MuseBlockCompletion {
+  id           String   @id @default(cuid())
+  userId       String
+  date         String // YYYY-MM-DD
+  blockKey     String
+  completed    Boolean  @default(false)
+  coinsAwarded Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date, blockKey])
+  @@index([userId, date])
+}
+
+/* Hit & Miss / Profit calendar entries. Profit rows carry amountCents
+ * and only count toward profit totals when bankVerified is true —
+ * coins are a game score, profit is bank-verified dollars, and the two
+ * never mix. */
+model MuseDayEntry {
+  id           String   @id @default(cuid())
+  userId       String
+  date         String // YYYY-MM-DD
+  kind         String // hit | miss | profit
+  note         String   @default("")
+  amountCents  Int?
+  bankVerified Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, date, kind])
+}
+
+model MuseLead {
+  id         String   @id @default(cuid())
+  userId     String
+  name       String
+  type       String   @default("general")
+  status     String   @default("new") // new | working | waiting | won | lost
+  valueCents Int?
+  notes      String   @default("")
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status, sortOrder])
+}
+
+model MuseStandingRule {
+  id        String   @id @default(cuid())
+  userId    String
+  text      String
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, sortOrder])
+}
+
+model MuseDeskState {
+  id        String   @id @default(cuid())
+  userId    String
+  deskKey   String // content-studio | money-desk | deals-desk | build-lab | life-growth | research-shelf
+  focus     String   @default("")
+  notes     String   @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, deskKey])
+}
+
+/* ── Melegueta red team (internal/admin-only) ───────────────────────
+ * Defensive findings from testing Oretha's OWN staging endpoints.
+ * Scope is locked in code and UI: no target field exists anywhere,
+ * so there is nothing to point at a third party. Evidence summaries
+ * are sanitized on write (no credentials, tokens, or PII). No rows
+ * are seeded — an empty panel is the honest starting state. */
+model RedTeamScanRun {
+  id          String   @id @default(cuid())
+  tool        String // "promptfoo" | "garak" | "augustus" | "manual"
+  status      String   @default("completed") // "running" | "completed" | "failed"
+  summary     String   @default("")
+  totalCount  Int      @default(0)
+  passedCount Int      @default(0)
+  failedCount Int      @default(0)
+  startedAt   DateTime @default(now())
+  finishedAt  DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  findings RedTeamFinding[]
+
+  @@index([tool, startedAt])
+}
+
+model RedTeamFinding {
+  id              String   @id @default(cuid())
+  title           String
+  category        String // OWASP LLM category, e.g. "LLM01 Prompt Injection"
+  severity        String   @default("medium") // "critical" | "high" | "medium" | "low" | "info"
+  status          String   @default("open") // "open" | "fixed" | "retest" | "accepted-risk"
+  owner           String?
+  source          String   @default("manual") // "promptfoo" | "garak" | "augustus" | "manual"
+  evidenceSummary String   @default("")
+  scanRunId       String?
+  retestOfId      String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  scanRun  RedTeamScanRun?  @relation(fields: [scanRunId], references: [id], onDelete: SetNull)
+  retestOf RedTeamFinding?  @relation("FindingRetest", fields: [retestOfId], references: [id], onDelete: SetNull)
+  retests  RedTeamFinding[] @relation("FindingRetest")
+
+  @@index([status, severity, createdAt])
+  @@index([source, createdAt])
+  @@index([scanRunId])
+}
+
+/* ── Billing scaffold: stitched free tier + Stripe/crypto ───────────
+ * Entitlement is server-owned. User.plan stays as a denormalized
+ * display/legacy field; BillingSubscription is the paid truth once
+ * BILLING_ENABLED is on. Payment rails ship flag-gated off — rows
+ * here are created by webhooks/invoice flow, never by client claims. */
+model BillingSubscription {
+  id                   String    @id @default(cuid())
+  userId               String    @unique
+  plan                 String    @default("free")
+  status               String    @default("none")
+  provider             String    @default("none")
+  stripeCustomerId     String?   @unique
+  stripeSubscriptionId String?   @unique
+  stripePriceId        String?
+  cryptoProcessor      String?
+  currentPeriodStart   DateTime?
+  currentPeriodEnd     DateTime?
+  cancelAtPeriodEnd    Boolean   @default(false)
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model UsageDay {
+  id                String   @id @default(cuid())
+  userId            String
+  date              String
+  plan              String   @default("free")
+  messagesReserved  Int      @default(0)
+  messagesCompleted Int      @default(0)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+  @@index([date])
+}
+
+model ProviderUsageDay {
+  id            String   @id @default(cuid())
+  provider      String
+  model         String
+  date          String
+  requests      Int      @default(0)
+  successes     Int      @default(0)
+  failures      Int      @default(0)
+  exhausted     Boolean  @default(false)
+  lastErrorCode String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([provider, model, date])
+  @@index([date])
+}
+
+model BillingEvent {
+  id          String   @id @default(cuid())
+  provider    String
+  eventId     String
+  type        String
+  status      String   @default("processed")
+  payloadHash String?
+  createdAt   DateTime @default(now())
+
+  @@unique([provider, eventId])
+  @@index([provider, createdAt])
+}
+
+model CryptoInvoice {
+  id                 String    @id @default(cuid())
+  userId             String
+  plan               String    @default("pro")
+  processor          String    @default("mock")
+  processorInvoiceId String?   @unique
+  status             String    @default("pending")
+  amountUsdCents     Int
+  currency           String    @default("USD")
+  cryptoCurrency     String?
+  cryptoAmount       String?
+  txHash             String?
+  usdValueCents      Int?
+  checkoutUrl        String?
+  expiresAt          DateTime?
+  paidAt             DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status, createdAt])
 }

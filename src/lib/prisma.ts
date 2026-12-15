@@ -25,8 +25,13 @@ function createClient(): PrismaClient {
   }
 
   if (raw.startsWith("file:")) {
-    // resolve relative file URLs against the project root
-    const abs = `file:${path.join(process.cwd(), raw.replace(/^file:/, ""))}`;
+    // Resolve relative file URLs against the project root, but keep
+    // absolute paths absolute (Tinker mounts its data volume at /data,
+    // so DATABASE_URL=file:/data/oretha.db must not become /app/data).
+    const filePath = raw.replace(/^file:/, "");
+    const abs = path.isAbsolute(filePath)
+      ? raw
+      : `file:${path.join(process.cwd(), filePath)}`;
     return new PrismaClient({ adapter: new PrismaLibSql({ url: abs }) });
   }
 

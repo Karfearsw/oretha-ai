@@ -78,14 +78,14 @@ export default function BoardPage() {
         <OfficeSubTabs />
       </div>
 
-      <div className="no-scrollbar mt-4 flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2">
+      <div className="no-scrollbar mt-4 flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2 min-[600px]:grid min-[600px]:snap-none min-[600px]:grid-cols-2 min-[600px]:overflow-visible min-[1100px]:grid-cols-4">
         {LANES.map((lane) => {
           const laneTasks = allTasks.filter((t) => t.lane === lane);
           return (
             <section
               key={lane}
               aria-label={lane}
-              className="flex w-[272px] shrink-0 snap-start flex-col gap-2.5"
+              className="flex w-[272px] shrink-0 snap-start flex-col gap-2.5 min-[600px]:w-auto"
             >
               <div className="flex items-center justify-between px-1">
                 <h2 className="font-display text-[14.5px] font-bold text-cream">
