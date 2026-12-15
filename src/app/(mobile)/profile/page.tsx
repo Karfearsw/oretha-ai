@@ -11,7 +11,6 @@ import {
   Users,
   Crown,
   ChevronRight,
-  Plug,
   Check,
   LogOut,
   KeyRound,
@@ -20,8 +19,7 @@ import {
   Moon,
   Sun,
   Zap,
-  X,
-  ExternalLink,
+  HardDrive,
 } from "lucide-react";
 import { Sheet } from "@/components/ui/Sheet";
 import { FileSheet } from "@/components/ui/FileSheet";
@@ -39,6 +37,7 @@ import { useSessionUser } from "@/components/layout/AppShell";
 import Link from "next/link";
 import { generateAgentFiles } from "@/lib/agentFiles";
 import { PasskeySettings } from "@/components/passkeys/PasskeySettings";
+import { ConnectorsSection } from "@/components/connectors/ConnectorsSection";
 
 const FILE_META: Record<string, { icon: typeof FileText; desc: string }> = {
   "IDENTITY.md": { icon: Fingerprint, desc: "Who she is" },
@@ -100,27 +99,16 @@ export default function ProfilePage() {
   // Upgrade flow
   const [upgradeOpen, setUpgradeOpen] = useState(false);
   const [upgrading, setUpgrading] = useState(false);
-
-  // Connectors
-  interface ConnectorRow {
-    id: string;
-    name: string;
-    desc: string;
-    keyConnectable: boolean;
-    oauthOnly: boolean;
-    connected: boolean;
-    meta: Record<string, unknown> | null;
-    lastSyncAt: string | null;
-    lastSyncInfo: string | null;
-    keyHint?: string;
-    keyUrl?: string;
+  const [billingNote, setBillingNote] = useState<string | null>(null);
+  interface BillingSummary {
+    plan: string;
+    status: string;
+    limits: { maxAgents: number | null; maxWorkflows: number; dailyMessages: number };
+    usage: { messagesUsed: number; workflows: number };
+    billingEnabled: boolean;
+    cryptoPaymentsEnabled: boolean;
   }
-  const [connectors, setConnectors] = useState<ConnectorRow[]>([]);
-  const [connOpen, setConnOpen] = useState(false);
-  const [connKind, setConnKind] = useState<string>("github");
-  const [connKey, setConnKey] = useState("");
-  const [connBusy, setConnBusy] = useState(false);
-  const [connError, setConnError] = useState<string | null>(null);
+  const [billing, setBilling] = useState<BillingSummary | null>(null);
 
   // Slice 3 — provider + connector health display.
   interface ProviderHealthRow {
@@ -128,6 +116,7 @@ export default function ProfilePage() {
     model: string | null;
     source: "user" | "server" | "none";
     probe: string | null;
+    tier?: "free" | null;
   }
   const PROVIDER_DISPLAY: Record<string, string> = {
     meta: "Meta",
@@ -141,12 +130,14 @@ export default function ProfilePage() {
     ollama: "Ollama",
   };
   const [providerHealth, setProviderHealth] = useState<ProviderHealthRow[]>([]);
+  const [tinker, setTinker] = useState<{
+    enabled: boolean;
+    localModel: boolean;
+    provider: string | null;
+    model: string | null;
+  } | null>(null);
   const [healthChecking, setHealthChecking] = useState(false);
   const [healthCheckedAt, setHealthCheckedAt] = useState<string | null>(null);
-  // Per-connector re-verify state (Slice 3): checking / checked-OK / error text.
-  const [connChecking, setConnChecking] = useState<Record<string, boolean>>({});
-  const [connCheckedOk, setConnCheckedOk] = useState<Record<string, boolean>>({});
-  const [connCheckError, setConnCheckError] = useState<Record<string, string>>({});
 
   function probeChip(probe: string | null) {
     switch (probe) {
@@ -205,16 +196,17 @@ export default function ProfilePage() {
         if (d?.providers) setProviders(d.providers);
       })
       .catch(() => {});
-    fetch("/api/connectors")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (Array.isArray(d?.connectors)) setConnectors(d.connectors);
-      })
-      .catch(() => {});
     fetch("/api/llm-status")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (Array.isArray(d?.providers)) setProviderHealth(d.providers);
+        if (d?.tinker) setTinker(d.tinker);
+      })
+      .catch(() => {});
+    fetch("/api/billing")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.plan) setBilling(d);
       })
       .catch(() => {});
   }, []);
@@ -288,38 +280,6 @@ export default function ProfilePage() {
     }
   }
 
-  async function connectConnector() {
-    if (connBusy) return;
-    setConnBusy(true);
-    setConnError(null);
-    try {
-      const r = await fetch("/api/connectors", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind: connKind, apiKey: connKey.trim() }),
-      });
-      const d = await r.json().catch(() => null);
-      if (!r.ok) {
-        setConnError(
-          d?.error === "not_key_connectable"
-            ? "This connector doesn't take a key."
-            : (d?.error ?? "Validation failed — check the key."),
-        );
-        return;
-      }
-      // Connected — sync right away so work lands on the board.
-      await fetch("/api/connectors/sync", { method: "POST" }).catch(() => {});
-      clearConnVerify(connKind);
-      const fresh = await fetch("/api/connectors").then((x) => x.json()).catch(() => null);
-      if (Array.isArray(fresh?.connectors)) setConnectors(fresh.connectors);
-      setConnOpen(false);
-      setKeyNote("Connected — syncing work to the task board.");
-      setTimeout(() => setKeyNote(null), 5000);
-    } finally {
-      setConnBusy(false);
-    }
-  }
-
   // Slice 3: live provider health — explicit check, not on every visit
   // (the probe calls each configured provider; probing is explicit
   // everywhere else in the app too). No completions are spent.
@@ -332,6 +292,7 @@ export default function ProfilePage() {
         .catch(() => null);
       if (Array.isArray(d?.providers)) {
         setProviderHealth(d.providers);
+        if (d?.tinker) setTinker(d.tinker);
         setHealthCheckedAt(
           new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
         );
@@ -341,83 +302,76 @@ export default function ProfilePage() {
     }
   }
 
-  // Slice 3: re-verify one stored connector key live, server-side.
-  async function verifyConnector(kind: string) {
-    setConnChecking((v) => ({ ...v, [kind]: true }));
-    setConnCheckError((v) => {
-      const n = { ...v };
-      delete n[kind];
-      return n;
-    });
-    setConnCheckedOk((v) => {
-      const n = { ...v };
-      delete n[kind];
-      return n;
-    });
-    try {
-      const d = await fetch("/api/connectors", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind }),
-      })
-        .then((r) => r.json().catch(() => null))
-        .catch(() => null);
-      if (d?.ok) {
-        setConnCheckedOk((v) => ({ ...v, [kind]: true }));
-      } else {
-        setConnCheckError((v) => ({
-          ...v,
-          [kind]: d?.error ?? "Check failed — try again.",
-        }));
-      }
-    } finally {
-      setConnChecking((v) => ({ ...v, [kind]: false }));
-    }
-  }
-
-  function clearConnVerify(kind: string) {
-    setConnCheckedOk((v) => {
-      const n = { ...v };
-      delete n[kind];
-      return n;
-    });
-    setConnCheckError((v) => {
-      const n = { ...v };
-      delete n[kind];
-      return n;
-    });
-  }
-
-  async function disconnectConnector(kind: string) {
-    await fetch(`/api/connectors?kind=${kind}`, { method: "DELETE" });
-    clearConnVerify(kind);
-    const fresh = await fetch("/api/connectors").then((x) => x.json()).catch(() => null);
-    if (Array.isArray(fresh?.connectors)) setConnectors(fresh.connectors);
-  }
-
   async function upgrade(toPlan: "free" | "pro") {
     if (upgrading) return;
     setUpgrading(true);
+    setBillingNote(null);
     try {
-      const r = await fetch("/api/plan", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ plan: toPlan }),
-      });
+      // Billing live → Stripe Checkout. Billing off → early-access
+      // self-serve switch (server refuses it once billing is on).
+      const r = billing?.billingEnabled
+        ? await fetch("/api/billing/checkout", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ plan: toPlan }),
+          })
+        : await fetch("/api/plan", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ plan: toPlan }),
+          });
+      const d = await r.json().catch(() => null);
+      if (r.ok && d?.url) {
+        window.location.href = d.url;
+        return;
+      }
       if (r.ok) {
         setUpgradeOpen(false);
         router.refresh();
+      } else {
+        setBillingNote(d?.message ?? "That didn't go through — try again later.");
       }
     } finally {
       setUpgrading(false);
     }
   }
 
-  const plan = user?.plan ?? "free";
+  async function payWithCrypto() {
+    if (upgrading) return;
+    setUpgrading(true);
+    setBillingNote(null);
+    try {
+      const r = await fetch("/api/billing/crypto/invoice", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ plan: "pro" }),
+      });
+      const d = await r.json().catch(() => null);
+      if (r.ok && d?.checkoutUrl) {
+        window.location.href = d.checkoutUrl;
+        return;
+      }
+      setBillingNote(d?.message ?? "Crypto checkout isn't open yet.");
+    } finally {
+      setUpgrading(false);
+    }
+  }
+
+  async function manageBilling() {
+    const r = await fetch("/api/billing/portal", { method: "POST" });
+    const d = await r.json().catch(() => null);
+    if (r.ok && d?.url) window.location.href = d.url;
+    else setBillingNote(d?.message ?? "Billing portal isn't open yet.");
+  }
+
+  const plan = billing?.plan ?? user?.plan ?? "free";
+  const messagesUsed = billing?.usage.messagesUsed ?? 0;
+  const dailyMessages = billing?.limits.dailyMessages ?? 20;
+  const usagePct = Math.min(100, Math.round((messagesUsed / Math.max(1, dailyMessages)) * 100));
 
   return (
-    <main className="pad-safe-top flex flex-col gap-5 px-4 pt-2">
-      <header className="flex flex-col items-center gap-2.5 pt-2 text-center">
+    <main className="pad-safe-top flex flex-col gap-5 px-4 pt-2 min-[1100px]:grid min-[1100px]:grid-cols-2 min-[1100px]:items-start">
+      <header className="flex flex-col items-center gap-2.5 pt-2 text-center min-[1100px]:col-span-2">
         <span className="relative">
           <span className="flex h-20 w-20 items-center justify-center rounded-full bg-gradient-to-br from-gold to-violet font-display text-[30px] font-bold text-canvas">
             {user?.avatarSeed || first.charAt(0).toUpperCase()}
@@ -436,7 +390,7 @@ export default function ProfilePage() {
         </div>
       </header>
 
-      <section aria-label="Agent files" className="flex flex-col gap-2.5">
+      <section aria-label="Agent files" className="adaptive-section-grid gap-2.5">
         <h2 className="font-display text-[16px] font-bold text-cream">
           {agentName}&apos;s files
         </h2>
@@ -482,7 +436,7 @@ export default function ProfilePage() {
                 </p>
                 <p className="text-[12px] text-sand">
                   {plan === "free"
-                    ? "3 agents · 1 workflow · community models"
+                    ? "3 agents · 1 workflow · pooled free models"
                     : "Unlimited agents · 5 workflows · priority models"}
                 </p>
               </div>
@@ -493,9 +447,46 @@ export default function ProfilePage() {
               </Button>
             ) : (
               <Chip tone="gold">
-                <Crown size={11} /> Pro
+                <Crown size={11} /> {plan === "team" ? "Team" : "Pro"}
               </Chip>
             )}
+          </div>
+          <div className="mt-3">
+            <div className="flex items-center justify-between text-[12px] text-sand">
+              <span>Messages today</span>
+              <span>
+                {messagesUsed} / {dailyMessages}
+              </span>
+            </div>
+            <div
+              className="mt-1.5 h-2 overflow-hidden rounded-full bg-white/10"
+              role="progressbar"
+              aria-valuenow={messagesUsed}
+              aria-valuemin={0}
+              aria-valuemax={dailyMessages}
+              aria-label="Messages used today"
+            >
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-gold to-violet"
+                style={{ width: `${usagePct}%` }}
+              />
+            </div>
+            <p className="mt-1.5 text-[11.5px] leading-snug text-clay">
+              {plan === "free"
+                ? "Free chat rides pooled community models — on busy days the pool can run out before your cap. Your own key rides first and isn't metered."
+                : "Resets daily (UTC). Your own key rides first and isn't metered."}
+            </p>
+            {plan !== "free" && billing?.billingEnabled ? (
+              <button
+                onClick={manageBilling}
+                className="mt-2 min-h-[44px] text-[13px] font-semibold text-gold"
+              >
+                Manage billing
+              </button>
+            ) : null}
+            {billingNote ? (
+              <p className="mt-1 text-[12px] text-sand">{billingNote}</p>
+            ) : null}
           </div>
         </div>
       </section>
@@ -589,7 +580,78 @@ export default function ProfilePage() {
         </div>
       </section>
 
+      {tinker?.enabled && (
+        <section
+          aria-label="Tinker Local"
+          className="glass-card flex flex-col gap-3 rounded-[18px] border border-white/8 bg-elevated p-4"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex min-w-0 items-start gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-gold/15 text-gold">
+                <HardDrive size={18} />
+              </span>
+              <div className="min-w-0">
+                <h2 className="font-display text-[16px] font-bold text-cream">
+                  Tinker Local <span className="text-gold">beta</span>
+                </h2>
+                <p className="text-[12.5px] leading-snug text-clay">
+                  Your data stays on this computer. Oretha is running here,
+                  not in the cloud.
+                </p>
+              </div>
+            </div>
+            {(() => {
+              const ollama = providerHealth.find((p) => p.provider === "ollama");
+              return ollama?.probe === "ok" ? (
+                <Chip tone="complete">Model connected</Chip>
+              ) : ollama?.probe ? (
+                <Chip tone="alert">Model unreachable</Chip>
+              ) : (
+                <Chip tone="gold">On this computer</Chip>
+              );
+            })()}
+          </div>
+          <p className="text-[12.5px] leading-snug text-sand">
+            Local model:{" "}
+            <span className="font-mono text-cream">
+              {tinker.model ?? "not set"}
+            </span>
+            . Optional connectors or your own cloud API key can still send
+            data to those services if you turn them on.
+          </p>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="min-h-11 self-start"
+            onClick={checkProviderHealth}
+            disabled={healthChecking}
+          >
+            {healthChecking ? "Checking…" : "Check local model"}
+          </Button>
+        </section>
+      )}
+
       <PasskeySettings />
+
+      <section aria-label="Muse Dashboard" className="flex flex-col gap-2.5">
+        <h2 className="font-display text-[16px] font-bold text-cream">
+          Muse Dashboard
+        </h2>
+        <Link
+          href="/dashboard?setup=1"
+          className="flex min-h-11 items-center justify-between gap-3 rounded-[16px] border border-white/8 bg-elevated p-4 transition active:scale-[0.98]"
+        >
+          <span>
+            <span className="block text-[14px] font-semibold text-cream">
+              Re-run dashboard setup
+            </span>
+            <span className="block text-[12px] leading-snug text-sand">
+              Seven questions that shape your saved dashboard.
+            </span>
+          </span>
+          <span className="text-[13px] font-bold text-gold">Open</span>
+        </Link>
+      </section>
 
       <section aria-label="API keys" className="flex flex-col gap-2.5">
         <h2 className="flex items-center gap-2 font-display text-[16px] font-bold text-cream">
@@ -636,6 +698,8 @@ export default function ProfilePage() {
               Every model provider, and which key answers for it. Check
               health asks each configured provider if its key still works —
               no completions spent.
+              {providerHealth.some((p) => p.tier === "free") &&
+                " The free tier is the safety net: basic chat keeps answering on it when the main provider is down, within its daily limits."}
             </p>
             {providerHealth.map((p) => (
               <div
@@ -654,6 +718,7 @@ export default function ProfilePage() {
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
+                  {p.tier === "free" && <Chip tone="complete">Free tier</Chip>}
                   {p.source === "user" ? (
                     <Chip tone="gold">Your key</Chip>
                   ) : p.source === "server" ? (
@@ -675,126 +740,20 @@ export default function ProfilePage() {
         )}
       </section>
 
-      <section aria-label="Connectors" className="flex flex-col gap-2.5">
-        <h2 className="flex items-center gap-2 font-display text-[16px] font-bold text-cream">
-          <Plug size={16} className="text-gold" /> Connectors
-        </h2>
-        {connectors.map((c) => (
-          <div
-            key={c.id}
-            className="flex items-center gap-3 rounded-[16px] border border-white/8 bg-elevated p-3.5"
-          >
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/6 font-display text-[14px] font-bold text-cream">
-              {c.name.charAt(0)}
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="text-[14px] font-semibold text-cream">{c.name}</p>
-              <p className="truncate text-[12px] text-clay">
-                {c.connected && c.id === "email" && c.meta?.address
-                  ? String(c.meta.address)
-                  : c.connected && c.meta?.login
-                    ? `@${String(c.meta.login)}`
-                    : c.connected && c.meta?.name
-                      ? String(c.meta.name)
-                      : c.desc}
-              </p>
-              {c.connected && c.lastSyncInfo && c.lastSyncInfo !== "mailroom" && (
-                <p className="truncate text-[11px] text-clay/70">
-                  Last sync: {c.lastSyncInfo}
-                </p>
-              )}
-              {c.oauthOnly && !c.connected && (
-                <p className="text-[11px] leading-snug text-clay/70">
-                  Needs an Oretha OAuth app — not available yet
-                </p>
-              )}
-              {connCheckError[c.id] && (
-                <p className="text-[11px] leading-snug text-alert">
-                  {connCheckError[c.id]}
-                </p>
-              )}
-            </div>
-            {c.connected ? (
-              c.id === "email" ? (
-                <Link
-                  href="/office/inbox"
-                  className="shrink-0 rounded-full border border-white/10 px-3 py-1.5 text-[12px] font-semibold text-sand"
-                >
-                  Open
-                </Link>
-              ) : (
-                <div className="flex shrink-0 items-center gap-1.5">
-                  {connCheckedOk[c.id] ? (
-                    <Chip tone="complete">
-                      <Check size={11} /> Checked OK
-                    </Chip>
-                  ) : connCheckError[c.id] ? (
-                    <Chip tone="alert">Check failed</Chip>
-                  ) : (
-                    <Chip tone="complete">
-                      <Check size={11} /> Connected
-                    </Chip>
-                  )}
-                  {c.keyConnectable && (
-                    <button
-                      onClick={() => verifyConnector(c.id)}
-                      disabled={connChecking[c.id]}
-                      className="rounded-full border border-white/10 px-2.5 py-1 text-[11.5px] font-semibold text-sand transition hover:text-cream disabled:opacity-50"
-                    >
-                      {connChecking[c.id] ? "Checking…" : "Check"}
-                    </button>
-                  )}
-                  <button
-                    aria-label={`Disconnect ${c.name}`}
-                    onClick={() => disconnectConnector(c.id)}
-                    className="flex h-7 w-7 items-center justify-center rounded-full text-clay transition hover:text-alert"
-                  >
-                    <X size={14} />
-                  </button>
-                </div>
-              )
-            ) : c.oauthOnly ? (
-              <Chip tone="neutral" className="shrink-0">
-                Unavailable
-              </Chip>
-            ) : c.id === "email" ? (
-              <Link
-                href="/office/inbox"
-                className="shrink-0 rounded-full border border-gold/40 bg-gold/10 px-3 py-1.5 text-[12px] font-semibold text-gold"
-              >
-                Set up
-              </Link>
-            ) : (
-              <div className="flex shrink-0 flex-col items-end gap-1.5">
-                <Chip tone="neutral">Not connected</Chip>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    setConnKind(c.id);
-                    setConnKey("");
-                    setConnError(null);
-                    setConnOpen(true);
-                  }}
-                >
-                  Connect
-                </Button>
-              </div>
-            )}
-          </div>
-        ))}
-      </section>
+      <div className="adaptive-section-grid min-[1100px]:col-span-2">
+        <ConnectorsSection />
+      </div>
 
       <button
         onClick={signOut}
         disabled={signingOut}
-        className="flex items-center justify-center gap-2 rounded-[16px] border border-alert/30 bg-alert/10 py-3.5 text-[15px] font-semibold text-alert transition active:scale-[0.98] disabled:opacity-50"
+        className="flex items-center justify-center gap-2 rounded-[16px] border border-alert/30 bg-alert/10 py-3.5 text-[15px] font-semibold text-alert transition active:scale-[0.98] disabled:opacity-50 min-[1100px]:col-span-2"
       >
         <LogOut size={17} />
         {signingOut ? "Signing out…" : "Sign out"}
       </button>
 
-      <p className="pb-2 text-center text-[11.5px] text-clay">
+      <p className="pb-2 text-center text-[11.5px] text-clay min-[1100px]:col-span-2">
         Oretha AI v0.3 · Uncensored by design · Your data stays yours
       </p>
 
@@ -919,56 +878,6 @@ export default function ProfilePage() {
         </div>
       </Sheet>
 
-      {/* Connector connect sheet */}
-      <Sheet open={connOpen} onClose={() => setConnOpen(false)} title={`Connect ${connectors.find(c => c.id === connKind)?.name ?? ""}`}>
-        <div className="flex flex-col gap-3.5 pb-4">
-          <p className="text-[12.5px] leading-snug text-sand">
-            Paste a {connectors.find(c => c.id === connKind)?.keyHint ?? "API key"}. We
-            verify it live, store it encrypted (AES-256-GCM), and pull your
-            assigned work onto the task board.
-          </p>
-
-          <input
-            type="password"
-            autoComplete="off"
-            value={connKey}
-            onChange={(e) => setConnKey(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && connectConnector()}
-            placeholder="Paste your key"
-            className="w-full rounded-[14px] border border-white/10 bg-canvas p-3.5 font-mono text-[14px] text-cream outline-none placeholder:text-clay"
-          />
-
-          {connError && (
-            <p className="rounded-[12px] border border-alert/30 bg-alert/10 px-3 py-2 text-[12px] leading-snug text-alert">
-              {connError}
-            </p>
-          )}
-
-          <div className="flex gap-2">
-            <Button
-              variant="gradient"
-              size="md"
-              onClick={connectConnector}
-              loading={connBusy}
-              disabled={connBusy || connKey.trim().length < 8}
-            >
-              {connBusy ? <Loader2 size={16} className="animate-spin" /> : <Plug size={16} />}
-              Verify & connect
-            </Button>
-            {connectors.find((c) => c.id === connKind)?.keyUrl && (
-              <a
-                href={connectors.find((c) => c.id === connKind)?.keyUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="flex items-center gap-1.5 rounded-full border border-white/10 px-4 py-2.5 text-[13px] font-semibold text-sand"
-              >
-                Get key <ExternalLink size={13} />
-              </a>
-            )}
-          </div>
-        </div>
-      </Sheet>
-
       {/* Upgrade sheet */}
       <Sheet open={upgradeOpen} onClose={() => setUpgradeOpen(false)} title="Oretha Pro">
         <div className="flex flex-col gap-4 pb-4">
@@ -978,15 +887,19 @@ export default function ProfilePage() {
             <p className="font-display text-[15px] font-bold text-cream">
               Everything unlocks:
             </p>
-            {["Unlimited agents in your crew", "Up to 5 scheduled workflows", "Priority models — your key rides first"].map((f) => (
+            {["Unlimited agents in your crew", "Up to 5 scheduled workflows", "1,000 messages a day", "Priority models — your key rides first"].map((f) => (
               <p key={f} className="flex items-center gap-2 text-[13.5px] text-sand">
                 <Check size={14} className="shrink-0 text-gold" /> {f}
               </p>
             ))}
             <p className="text-[12px] leading-snug text-clay">
-              Early access: Pro activates right now, no card. When billing
-              arrives, existing Pro members keep their founding rate.
+              {billing?.billingEnabled
+                ? "Checkout is handled by Stripe. Cancel anytime from Manage billing."
+                : "Billing is launching soon. Early access: Pro activates right now, no card."}
             </p>
+            {billingNote ? (
+              <p className="text-[12.5px] text-sand">{billingNote}</p>
+            ) : null}
           </div>
           <Button
             variant="gradient"
@@ -994,8 +907,29 @@ export default function ProfilePage() {
             onClick={() => upgrade("pro")}
             loading={upgrading}
           >
-            <Crown size={18} /> {upgrading ? "Activating…" : "Activate Pro"}
+            <Crown size={18} />{" "}
+            {upgrading
+              ? "Working…"
+              : billing?.billingEnabled
+                ? "Upgrade with card"
+                : "Activate Pro"}
           </Button>
+          {billing?.cryptoPaymentsEnabled ? (
+            <Button
+              variant="ghost"
+              size="lg"
+              onClick={payWithCrypto}
+              loading={upgrading}
+            >
+              Pay with crypto
+            </Button>
+          ) : null}
+          <a
+            href="/pricing"
+            className="flex min-h-[44px] items-center justify-center text-center text-[13px] font-semibold text-gold"
+          >
+            Compare plans
+          </a>
           <button
             onClick={() => setUpgradeOpen(false)}
             className="text-center text-[13px] font-semibold text-clay"

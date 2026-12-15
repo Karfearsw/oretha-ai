@@ -2,34 +2,30 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { OrethaIcon, type OrethaIconName } from "@/components/brand/OrethaIcon";
-
-const SUB_TABS: { href: string; label: string; icon: OrethaIconName; exact?: boolean }[] = [
-  { href: "/office", label: "Home", icon: "office", exact: true },
-  { href: "/office/inbox", label: "Inbox", icon: "inbox" },
-  { href: "/workflows", label: "Workflows", icon: "workflows" },
-  { href: "/office/directory", label: "Directory", icon: "directory" },
-  { href: "/office/board", label: "Board", icon: "board" },
-  { href: "/office/pulse", label: "Pulse", icon: "pulse" },
-];
+import { OrethaIcon } from "@/components/brand/OrethaIcon";
+import {
+  OFFICE_DESTINATIONS,
+  isDestinationActive,
+} from "@/components/layout/navigation";
 
 export function OfficeSubTabs() {
   const pathname = usePathname();
   return (
-    <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4">
-      {SUB_TABS.map((tab) => {
-        const active = tab.exact ? pathname === tab.href : pathname.startsWith(tab.href);
+    <nav aria-label="Office sections" className="adaptive-nav no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 min-[840px]:hidden">
+      {OFFICE_DESTINATIONS.map((tab) => {
+        const active = isDestinationActive(pathname, tab);
         return (
           <Link
             key={tab.href}
             href={tab.href}
-            className={`flex h-10 shrink-0 items-center gap-2 rounded-full px-4 text-[13.5px] font-semibold transition ${active ? "bg-gold text-canvas" : "bg-elevated text-sand"}`}
+            aria-current={active ? "page" : undefined}
+            className={`flex h-10 shrink-0 items-center gap-2 rounded-full px-4 text-[13.5px] font-semibold transition min-[600px]:h-11 ${active ? "bg-gold text-[#0a0a0b]" : "bg-elevated text-sand"}`}
           >
-            <OrethaIcon name={tab.icon} size={16} tone={active ? "cream" : "clay"} active={active} />
+            <OrethaIcon name={tab.icon} size={16} tone={active ? "ink" : "sand"} active={active} />
             {tab.label}
           </Link>
         );
       })}
-    </div>
+    </nav>
   );
 }

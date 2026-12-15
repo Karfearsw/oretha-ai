@@ -136,7 +136,7 @@ export async function GET() {
         },
         { role: "user", content: activity },
       ],
-      { maxTokens: 250, temperature: 0.6, userId: user.id },
+      { maxTokens: 250, temperature: 0.6, userId: user.id, skipSafetyFloor: true },
     );
     const match = raw.match(/\[[\s\S]*\]/);
     if (match) {

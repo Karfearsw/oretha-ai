@@ -1,33 +1,23 @@
-/* ── Connectors: real integrations with user-stored keys ──────────────
- * GitHub (PAT) and Linear (API key) are fully functional: keys are
- * live-validated at connect time, AES-256-GCM-encrypted at rest, and
- * synced (assigned issues / review-requested PRs) onto the Task Board
- * as idempotent rows (unique per user + remoteKey).
- *
- * Slice 2 adds key-connectable rows for Telnyx, Discord, Stripe,
- * HubSpot, n8n, Vercel, and Neon — each live-validated against the
- * provider's real API at connect time, keys encrypted at rest the
- * same way. These seven have no task-board sync yet (syncConnector
- * reports sync_not_supported for them instead of failing loudly);
- * their value is a verified, stored credential the app can call on.
- *
- * n8n needs two facts (instance URL + API key) but the connect flow
- * takes one pasted value, so its key is a composite:
- *   https://<instance-host>|<api-key>
- * The validator splits it, validates the key against
- * <instance>/api/v1/workflows, and stores only the host in meta.
- *
- * Email is special: "connected" means the user's AgentMail mailbox
- * exists — state derives from the Mailbox table, no token here.
- *
- * Social/drive/Google connectors (drive, tiktok, youtube, instagram,
- * gmail, gcalendar) and GitHub OAuth require a per-app OAuth flow;
- * they are catalog entries with available=false until an Oretha OAuth
- * app exists for them. Never fake a connection.
- */
+/* Connectors: catalog profiles live in connectorCatalog.ts. This module
+ * owns live credential validation, encrypted storage, health checks, and
+ * task-board sync. Google OAuth is in googleConnector.ts. A connector is
+ * only marked connected after a real provider check (or, for inbound
+ * webhooks, after Oretha generates and stores its endpoint secret). */
 
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
 import { prisma } from "@/lib/prisma";
 import { encryptSecret, decryptSecret } from "@/lib/agentmail";
+import {
+  CONNECTOR_CATALOG,
+  connectorEntry,
+  type ConnectorCatalogEntry,
+  type ConnectorKind,
+} from "@/lib/connectorCatalog";
+
+export { CONNECTOR_CATALOG, connectorEntry };
+export type { ConnectorCatalogEntry, ConnectorKind };
 
 const GITHUB_API = (
   process.env.GITHUB_API_BASE ?? "https://api.github.com"
@@ -54,180 +44,6 @@ const NEON_API = (
   process.env.NEON_API_BASE ?? "https://console.neon.tech/api/v2"
 ).replace(/\/+$/, "");
 
-export type ConnectorKind =
-  | "github"
-  | "linear"
-  | "email"
-  | "drive"
-  | "tiktok"
-  | "youtube"
-  | "instagram"
-  | "telnyx"
-  | "discord"
-  | "stripe"
-  | "hubspot"
-  | "n8n"
-  | "vercel"
-  | "neon"
-  | "gmail"
-  | "gcalendar"
-  | "github-oauth";
-
-export interface ConnectorCatalogEntry {
-  id: ConnectorKind;
-  name: string;
-  desc: string;
-  /** Can be connected with a user-pasted key today. */
-  keyConnectable: boolean;
-  /** Requires an Oretha OAuth app (not available yet). */
-  oauthOnly: boolean;
-  keyHint?: string;
-  keyUrl?: string;
-}
-
-export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
-  {
-    id: "github",
-    name: "GitHub",
-    desc: "Assigned issues + PRs awaiting your review → task board",
-    keyConnectable: true,
-    oauthOnly: false,
-    keyHint: "ghp_… token with repo + reads",
-    keyUrl: "https://github.com/settings/tokens/new?scopes=repo,read:user",
-  },
-  {
-    id: "linear",
-    name: "Linear",
-    desc: "Assigned issues → task board",
-    keyConnectable: true,
-    oauthOnly: false,
-    keyHint: "lin_api_… key",
-    keyUrl: "https://linear.app/settings/api",
-  },
-  {
-    id: "telnyx",
-    name: "Telnyx",
-    desc: "Calls, SMS + numbers (voice & messaging)",
-    keyConnectable: true,
-    oauthOnly: false,
-    keyHint: "Telnyx API key from Mission Control Portal",
-    keyUrl:
-      "https://developers.telnyx.com/docs/development/api-fundamentals/first-api-request",
-  },
-  {
-    id: "discord",
-    name: "Discord",
-    desc: "Bot alerts + server updates",
-    keyConnectable: true,
-    oauthOnly: false,
-    keyHint: "Discord bot token (Bot page in the Developer Portal)",
-    keyUrl: "https://discord.com/developers/applications",
-  },
-  {
-    id: "stripe",
-    name: "Stripe",
-    desc: "Payments, invoices + payouts",
-    keyConnectable: true,
-    oauthOnly: false,
-    keyHint: "sk_live_… secret key (or rk_live_… restricted key)",
-    keyUrl: "https://dashboard.stripe.com/apikeys",
-  },
-  {
-    id: "hubspot",
-    name: "HubSpot",
-    desc: "Contacts, companies + deals",
-    keyConnectable: true,
-    oauthOnly: false,
-    keyHint: "pat-na1-… private app token (needs crm.objects.contacts.read)",
-    keyUrl:
-      "https://developers.hubspot.com/docs/guides/apps/private-apps/overview",
-  },
-  {
-    id: "n8n",
-    name: "n8n",
-    desc: "Workflow runs + automations",
-    keyConnectable: true,
-    oauthOnly: false,
-    keyHint:
-      "https://your-name.app.n8n.cloud|n8n_api_… (instance URL + API key)",
-    keyUrl: "https://docs.n8n.io/api/authentication/",
-  },
-  {
-    id: "vercel",
-    name: "Vercel",
-    desc: "Deployments + projects",
-    keyConnectable: true,
-    oauthOnly: false,
-    keyHint: "Vercel personal access token",
-    keyUrl: "https://vercel.com/account/tokens",
-  },
-  {
-    id: "neon",
-    name: "Neon",
-    desc: "Postgres projects + branches",
-    keyConnectable: true,
-    oauthOnly: false,
-    keyHint: "Neon API key (Account settings → API keys)",
-    keyUrl: "https://console.neon.tech",
-  },
-  {
-    id: "email",
-    name: "Email",
-    desc: "Inbox triage + task intake (agent mailroom)",
-    keyConnectable: false,
-    oauthOnly: false,
-  },
-  {
-    id: "drive",
-    name: "Cloud Drive",
-    desc: "Docs, sheets, assets",
-    keyConnectable: false,
-    oauthOnly: true,
-  },
-  {
-    id: "tiktok",
-    name: "TikTok",
-    desc: "Posting + drafts",
-    keyConnectable: false,
-    oauthOnly: true,
-  },
-  {
-    id: "youtube",
-    name: "YouTube",
-    desc: "Uploads + analytics",
-    keyConnectable: false,
-    oauthOnly: true,
-  },
-  {
-    id: "instagram",
-    name: "Instagram",
-    desc: "Posts + stories",
-    keyConnectable: false,
-    oauthOnly: true,
-  },
-  {
-    id: "gmail",
-    name: "Gmail",
-    desc: "Gmail inbox + sending (needs Oretha OAuth app)",
-    keyConnectable: false,
-    oauthOnly: true,
-  },
-  {
-    id: "gcalendar",
-    name: "Google Calendar",
-    desc: "Calendar events (needs Oretha OAuth app)",
-    keyConnectable: false,
-    oauthOnly: true,
-  },
-  {
-    id: "github-oauth",
-    name: "GitHub (OAuth)",
-    desc: "GitHub via OAuth sign-in, no token paste (needs Oretha OAuth app)",
-    keyConnectable: false,
-    oauthOnly: true,
-  },
-];
-
 /* ── Live validators ─────────────────────────────────────────────────── */
 
 export interface ValidateOk {
@@ -239,19 +55,74 @@ export interface ValidateFail {
   error: string;
 }
 
+export type ConnectorFields = Record<string, string>;
+
+export function parseConnectorCredential(
+  credential: string,
+  fields?: ConnectorFields,
+): ConnectorFields {
+  if (fields && Object.keys(fields).length > 0) return fields;
+  try {
+    const parsed = JSON.parse(credential) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return Object.fromEntries(
+        Object.entries(parsed as Record<string, unknown>).map(([k, v]) => [
+          k,
+          typeof v === "string" ? v : String(v ?? ""),
+        ]),
+      );
+    }
+  } catch {
+    // Legacy single-key credentials are plain strings.
+  }
+  return { apiKey: credential };
+}
+
 export async function validateConnector(
   kind: ConnectorKind,
-  apiKey: string,
+  credential: string,
+  fields?: ConnectorFields,
 ): Promise<ValidateOk | ValidateFail> {
+  const values = parseConnectorCredential(credential, fields);
+  const apiKey = values.apiKey ?? credential;
   if (kind === "github") return validateGithub(apiKey);
   if (kind === "linear") return validateLinear(apiKey);
   if (kind === "discord") return validateDiscord(apiKey);
   if (kind === "stripe") return validateStripe(apiKey);
   if (kind === "vercel") return validateVercel(apiKey);
   if (kind === "hubspot") return validateHubspot(apiKey);
-  if (kind === "n8n") return validateN8n(apiKey);
+  if (kind === "n8n")
+    return validateN8n(
+      values.instanceUrl ? `${values.instanceUrl}|${apiKey}` : credential,
+    );
   if (kind === "telnyx") return validateTelnyx(apiKey);
   if (kind === "neon") return validateNeon(apiKey);
+  if (kind === "slack") return validateSlack(apiKey);
+  if (kind === "notion") return validateNotion(apiKey);
+  if (kind === "airtable") return validateAirtable(apiKey);
+  if (kind === "shopify") return validateShopify(values);
+  if (kind === "woocommerce") return validateWooCommerce(values);
+  if (kind === "wordpress") return validateWordPress(values);
+  if (kind === "x") return validateX(apiKey);
+  if (kind === "zoom") return validateZoom(values);
+  if (kind === "calendly") return validateCalendly(apiKey);
+  if (kind === "salesforce") return validateSalesforce(values);
+  if (kind === "zapier") return validateOutboundWebhook("Zapier", values.webhookUrl, ["hooks.zapier.com"]);
+  if (kind === "make") return validateOutboundWebhook("Make", values.webhookUrl, [".make.com", ".integromat.com"]);
+  if (kind === "rest-api") return validateRestApi(values);
+  if (kind === "groq")
+    return validateModelList("Groq", "https://api.groq.com/openai/v1/models", {
+      authorization: `Bearer ${apiKey.trim()}`,
+    });
+  if (kind === "openai")
+    return validateModelList("OpenAI", "https://api.openai.com/v1/models", {
+      authorization: `Bearer ${apiKey.trim()}`,
+    });
+  if (kind === "anthropic")
+    return validateModelList("Anthropic", "https://api.anthropic.com/v1/models", {
+      "x-api-key": apiKey.trim(),
+      "anthropic-version": "2023-06-01",
+    });
   return { ok: false, error: "This connector does not take a key." };
 }
 
@@ -467,7 +338,8 @@ async function validateN8n(
   let base = composite.slice(0, sep).trim().replace(/\/+$/, "");
   const key = composite.slice(sep + 1).trim();
   base = base.replace(/\/api\/v1$/i, "");
-  if (!/^https?:\/\/[^/]+$/i.test(base) || !key)
+  const safeBase = await safePublicHttpsUrl(base);
+  if (!safeBase || safeBase.pathname !== "/" || !key)
     return {
       ok: false,
       error:
@@ -565,6 +437,340 @@ async function validateNeon(
     return { ok: false, error: "Couldn't reach Neon — check your connection." };
   }
 }
+
+/* ── Additional live validators ───────────────────────────────────────
+ * Every Available API-key/webhook connector is verified against the
+ * provider (or the user's public HTTPS endpoint) before it can be saved
+ * as Connected. User-supplied URLs are SSRF-guarded: HTTPS only, no
+ * credentials in the URL, no localhost/private/reserved addresses, DNS
+ * results checked, and redirects are not followed during validation. */
+
+function isPrivateIp(ip: string): boolean {
+  if (ip === "::1" || ip.toLowerCase().startsWith("fe80:") || ip.toLowerCase().startsWith("fc") || ip.toLowerCase().startsWith("fd")) return true;
+  const parts = ip.split(".").map(Number);
+  if (parts.length !== 4 || parts.some((n) => Number.isNaN(n))) return true;
+  const [a, b] = parts;
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    a >= 224
+  );
+}
+
+export async function safePublicHttpsUrl(
+  raw: string | undefined,
+  allowedHostSuffixes?: string[],
+): Promise<URL | null> {
+  if (!raw) return null;
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" || url.username || url.password) return null;
+  const host = url.hostname.toLowerCase();
+  if (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    (isIP(host) !== 0 && isPrivateIp(host))
+  ) {
+    return null;
+  }
+  if (
+    allowedHostSuffixes &&
+    !allowedHostSuffixes.some((suffix) =>
+      suffix.startsWith(".") ? host.endsWith(suffix) : host === suffix,
+    )
+  ) {
+    return null;
+  }
+  if (isIP(host) === 0) {
+    try {
+      const addresses = await lookup(host, { all: true, verbatim: true });
+      if (addresses.length === 0 || addresses.some((a) => isPrivateIp(a.address))) return null;
+    } catch {
+      return null;
+    }
+  }
+  return url;
+}
+
+async function providerJson(
+  label: string,
+  url: string,
+  init: RequestInit = {},
+): Promise<
+  | { ok: true; json: Record<string, unknown> }
+  | { ok: false; error: string }
+> {
+  try {
+    const res = await fetch(url, {
+      ...init,
+      redirect: "manual",
+      signal: AbortSignal.timeout(12_000),
+      headers: { accept: "application/json", ...(init.headers ?? {}) },
+    });
+    if (res.status >= 300 && res.status < 400)
+      return { ok: false, error: `${label} redirected the check. Use the final public HTTPS address and try again.` };
+    if (res.status === 401 || res.status === 403)
+      return { ok: false, error: `${label} rejected that credential — check it and try again.` };
+    if (!res.ok)
+      return { ok: false, error: `${label} error ${res.status} — try again shortly.` };
+    const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    return { ok: true, json };
+  } catch {
+    return { ok: false, error: `Couldn't reach ${label} — check the address and your connection.` };
+  }
+}
+
+async function validateSlack(token: string): Promise<ValidateOk | ValidateFail> {
+  try {
+    const res = await fetch("https://slack.com/api/auth.test", {
+      method: "POST",
+      headers: { authorization: `Bearer ${token.trim()}` },
+      signal: AbortSignal.timeout(12_000),
+    });
+    const j = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      team?: string;
+      user?: string;
+      team_id?: string;
+      error?: string;
+    };
+    if (!res.ok || !j.ok)
+      return { ok: false, error: "Slack rejected that bot token — check it and try again." };
+    return { ok: true, meta: { name: j.team ?? j.user ?? null, teamId: j.team_id ?? null } };
+  } catch {
+    return { ok: false, error: "Couldn't reach Slack — check your connection." };
+  }
+}
+
+async function validateNotion(token: string): Promise<ValidateOk | ValidateFail> {
+  const r = await providerJson("Notion", "https://api.notion.com/v1/users/me", {
+    headers: {
+      authorization: `Bearer ${token.trim()}`,
+      "notion-version": "2022-06-28",
+    },
+  });
+  if (!r.ok) return r;
+  const bot = r.json.bot as { workspace_name?: string } | undefined;
+  return {
+    ok: true,
+    meta: {
+      name: bot?.workspace_name ?? (r.json.name as string | undefined) ?? null,
+      id: (r.json.id as string | undefined) ?? null,
+    },
+  };
+}
+
+async function validateAirtable(token: string): Promise<ValidateOk | ValidateFail> {
+  const r = await providerJson("Airtable", "https://api.airtable.com/v0/meta/whoami", {
+    headers: { authorization: `Bearer ${token.trim()}` },
+  });
+  if (!r.ok) return r;
+  return {
+    ok: true,
+    meta: {
+      id: (r.json.id as string | undefined) ?? null,
+      email: (r.json.email as string | undefined) ?? null,
+      name: (r.json.email as string | undefined) ?? null,
+    },
+  };
+}
+
+async function validateShopify(values: ConnectorFields): Promise<ValidateOk | ValidateFail> {
+  const domain = (values.shopDomain ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .replace(/\/.*$/, "");
+  if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(domain))
+    return { ok: false, error: "Use the permanent shop domain, like your-store.myshopify.com." };
+  const version = process.env.SHOPIFY_API_VERSION ?? "2026-07";
+  const r = await providerJson(
+    "Shopify",
+    `https://${domain}/admin/api/${version}/shop.json`,
+    { headers: { "x-shopify-access-token": (values.accessToken ?? "").trim() } },
+  );
+  if (!r.ok) return r;
+  const shop = r.json.shop as { name?: string; domain?: string; myshopify_domain?: string } | undefined;
+  if (!shop) return { ok: false, error: "Unexpected Shopify response." };
+  return { ok: true, meta: { name: shop.name ?? domain, domain: shop.myshopify_domain ?? domain } };
+}
+
+async function validateWooCommerce(values: ConnectorFields): Promise<ValidateOk | ValidateFail> {
+  const base = await safePublicHttpsUrl(values.siteUrl);
+  if (!base) return { ok: false, error: "Use the store's public HTTPS address." };
+  const auth = Buffer.from(`${values.consumerKey ?? ""}:${values.consumerSecret ?? ""}`).toString("base64");
+  const r = await providerJson(
+    "WooCommerce",
+    new URL("/wp-json/wc/v3/system_status", base).toString(),
+    { headers: { authorization: `Basic ${auth}` } },
+  );
+  if (!r.ok) return r;
+  const environment = r.json.environment as { site_url?: string } | undefined;
+  return { ok: true, meta: { name: base.hostname, siteUrl: environment?.site_url ?? base.origin } };
+}
+
+async function validateWordPress(values: ConnectorFields): Promise<ValidateOk | ValidateFail> {
+  const base = await safePublicHttpsUrl(values.siteUrl);
+  if (!base) return { ok: false, error: "Use the site's public HTTPS address." };
+  const auth = Buffer.from(
+    `${values.username ?? ""}:${(values.appPassword ?? "").replace(/\s+/g, "")}`,
+  ).toString("base64");
+  const r = await providerJson(
+    "WordPress",
+    new URL("/wp-json/wp/v2/users/me", base).toString(),
+    { headers: { authorization: `Basic ${auth}` } },
+  );
+  if (!r.ok) return r;
+  return {
+    ok: true,
+    meta: {
+      name: (r.json.name as string | undefined) ?? values.username ?? null,
+      username: (r.json.slug as string | undefined) ?? values.username ?? null,
+      siteUrl: base.origin,
+    },
+  };
+}
+
+async function validateX(token: string): Promise<ValidateOk | ValidateFail> {
+  const r = await providerJson("X", "https://api.x.com/2/users/by/username/X", {
+    headers: { authorization: `Bearer ${token.trim()}` },
+  });
+  if (!r.ok) return r;
+  const data = r.json.data as { username?: string } | undefined;
+  if (!data?.username) return { ok: false, error: "Unexpected X response." };
+  return { ok: true, meta: { name: "X API app access", access: "read-only bearer token" } };
+}
+
+async function validateZoom(values: ConnectorFields): Promise<ValidateOk | ValidateFail> {
+  try {
+    const basic = Buffer.from(`${values.clientId ?? ""}:${values.clientSecret ?? ""}`).toString("base64");
+    const tokenRes = await fetch(
+      `https://zoom.us/oauth/token?grant_type=account_credentials&account_id=${encodeURIComponent(values.accountId ?? "")}`,
+      {
+        method: "POST",
+        headers: { authorization: `Basic ${basic}` },
+        signal: AbortSignal.timeout(12_000),
+      },
+    );
+    const tokenJson = (await tokenRes.json().catch(() => ({}))) as { access_token?: string };
+    if (!tokenRes.ok || !tokenJson.access_token)
+      return { ok: false, error: "Zoom rejected those app credentials — check them and try again." };
+    const r = await providerJson("Zoom", "https://api.zoom.us/v2/users/me", {
+      headers: { authorization: `Bearer ${tokenJson.access_token}` },
+    });
+    if (!r.ok) return r;
+    const name = [r.json.first_name, r.json.last_name].filter(Boolean).join(" ");
+    return {
+      ok: true,
+      meta: {
+        name: name || (r.json.email as string | undefined) || null,
+        email: (r.json.email as string | undefined) ?? null,
+        accountId: values.accountId ?? null,
+      },
+    };
+  } catch {
+    return { ok: false, error: "Couldn't reach Zoom — check your connection." };
+  }
+}
+
+async function validateCalendly(token: string): Promise<ValidateOk | ValidateFail> {
+  const r = await providerJson("Calendly", "https://api.calendly.com/users/me", {
+    headers: { authorization: `Bearer ${token.trim()}` },
+  });
+  if (!r.ok) return r;
+  const resource = r.json.resource as { name?: string; email?: string; uri?: string } | undefined;
+  if (!resource) return { ok: false, error: "Unexpected Calendly response." };
+  return { ok: true, meta: { name: resource.name ?? resource.email ?? null, email: resource.email ?? null } };
+}
+
+async function validateSalesforce(values: ConnectorFields): Promise<ValidateOk | ValidateFail> {
+  const base = await safePublicHttpsUrl(values.instanceUrl, [".salesforce.com", ".force.com"]);
+  if (!base) return { ok: false, error: "Use your Salesforce My Domain HTTPS address." };
+  const query = encodeURIComponent("SELECT Id, Name FROM Organization LIMIT 1");
+  const r = await providerJson(
+    "Salesforce",
+    new URL(`/services/data/v62.0/query?q=${query}`, base).toString(),
+    { headers: { authorization: `Bearer ${(values.accessToken ?? "").trim()}` } },
+  );
+  if (!r.ok) return r;
+  const records = r.json.records as { Name?: string }[] | undefined;
+  return { ok: true, meta: { name: records?.[0]?.Name ?? base.hostname, instanceUrl: base.origin } };
+}
+
+async function validateOutboundWebhook(
+  label: string,
+  rawUrl: string | undefined,
+  allowedHostSuffixes: string[],
+): Promise<ValidateOk | ValidateFail> {
+  const url = await safePublicHttpsUrl(rawUrl, allowedHostSuffixes);
+  if (!url) return { ok: false, error: `Paste the ${label} webhook URL from your automation.` };
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      redirect: "manual",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        source: "oretha",
+        event: "connector.test",
+        message: "Oretha connector test — no action needed.",
+        sentAt: new Date().toISOString(),
+      }),
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (!res.ok)
+      return { ok: false, error: `${label} returned ${res.status} for the test event — check the automation is listening.` };
+    return { ok: true, meta: { name: `${label} webhook`, host: url.hostname, lastTestAt: new Date().toISOString() } };
+  } catch {
+    return { ok: false, error: `Couldn't reach that ${label} webhook — check the URL.` };
+  }
+}
+
+async function validateRestApi(values: ConnectorFields): Promise<ValidateOk | ValidateFail> {
+  const base = await safePublicHttpsUrl(values.baseUrl);
+  if (!base) return { ok: false, error: "Use a public HTTPS API base URL. Private-network addresses are blocked." };
+  const headerName = (values.headerName ?? "Authorization").trim();
+  if (!/^[A-Za-z0-9-]+$/.test(headerName))
+    return { ok: false, error: "The key header name can only contain letters, numbers, and hyphens." };
+  const healthPath = (values.healthPath ?? "/").trim();
+  if (!healthPath.startsWith("/") || healthPath.startsWith("//"))
+    return { ok: false, error: "Health-check path must start with one slash, like /me." };
+  const key = (values.apiKey ?? "").trim();
+  const headerValue = headerName.toLowerCase() === "authorization" && !/^bearer\s+/i.test(key)
+    ? `Bearer ${key}`
+    : key;
+  const url = new URL(healthPath, base.origin);
+  // Preserve a path prefix in the base URL (for example /v1 + /me).
+  url.pathname = `${base.pathname.replace(/\/+$/, "")}${healthPath}`.replace(/\/{2,}/g, "/");
+  const r = await providerJson("That API", url.toString(), {
+    headers: { [headerName]: headerValue },
+  });
+  if (!r.ok) return r;
+  return { ok: true, meta: { name: base.hostname, baseUrl: base.toString(), headerName, healthPath } };
+}
+
+async function validateModelList(
+  label: string,
+  url: string,
+  headers: Record<string, string>,
+): Promise<ValidateOk | ValidateFail> {
+  const r = await providerJson(label, url, { headers });
+  if (!r.ok) return r;
+  const data = r.json.data as unknown[] | undefined;
+  if (!Array.isArray(data)) return { ok: false, error: `Unexpected ${label} response.` };
+  return { ok: true, meta: { name: `${label} account`, modelCount: data.length } };
+}
+
 
 /* ── Fetchers: remote items → normalized sync candidates ────────────── */
 
@@ -781,6 +987,9 @@ export async function syncAllConnectors(userId: string) {
   const results: { kind: string; ok: boolean; created: number; error?: string }[] =
     [];
   for (const c of conns) {
+    // Only GitHub/Linear have task-board fetchers. Other connected
+    // services are healthy connectors, not sync failures.
+    if (!SYNCABLE_KINDS.has(c.kind as ConnectorKind)) continue;
     const r = await syncConnector(userId, c.kind as ConnectorKind).catch(
       (e) => ({
         ok: false,
@@ -796,30 +1005,143 @@ export async function syncAllConnectors(userId: string) {
 
 /* ── Storage helpers ────────────────────────────────────────────────── */
 
+export interface SaveConnectorOptions {
+  authType?: string;
+  status?: string;
+  scopes?: string[];
+  accountId?: string | null;
+  accountLabel?: string | null;
+  expiresAt?: Date | null;
+}
+
 export async function saveConnectorToken(
   userId: string,
   kind: ConnectorKind,
-  apiKey: string,
+  credential: string,
   meta: Record<string, unknown>,
+  options: SaveConnectorOptions = {},
 ): Promise<void> {
-  const box = encryptSecret(apiKey);
+  const box = encryptSecret(credential);
+  const data = {
+    authType: options.authType ?? connectorEntry(kind)?.authType ?? "api_key",
+    status: options.status ?? "connected",
+    tokenCipher: box.apiKeyCipher,
+    iv: box.iv,
+    authTag: box.authTag,
+    meta: JSON.stringify(meta),
+    scopes: JSON.stringify(options.scopes ?? []),
+    accountId: options.accountId ?? null,
+    accountLabel:
+      options.accountLabel ??
+      (typeof meta.name === "string" ? meta.name : null),
+    expiresAt: options.expiresAt ?? null,
+    lastHealthAt: new Date(),
+    lastHealthInfo: "Verified at connect time",
+  };
   await prisma.connector.upsert({
     where: { userId_kind: { userId, kind } },
-    create: {
-      userId,
-      kind,
-      tokenCipher: box.apiKeyCipher,
-      iv: box.iv,
-      authTag: box.authTag,
-      meta: JSON.stringify(meta),
-    },
-    update: {
-      tokenCipher: box.apiKeyCipher,
-      iv: box.iv,
-      authTag: box.authTag,
-      meta: JSON.stringify(meta),
+    create: { userId, kind, ...data },
+    update: data,
+  });
+}
+
+export async function getConnectorCredential(
+  userId: string,
+  kind: ConnectorKind,
+): Promise<{ row: NonNullable<Awaited<ReturnType<typeof prisma.connector.findUnique>>>; credential: string } | null> {
+  const row = await prisma.connector.findUnique({
+    where: { userId_kind: { userId, kind } },
+  });
+  if (!row) return null;
+  return {
+    row,
+    credential: decryptSecret({
+      apiKeyCipher: row.tokenCipher,
+      iv: row.iv,
+      authTag: row.authTag,
+    }),
+  };
+}
+
+export async function markConnectorHealth(
+  id: string,
+  ok: boolean,
+  info: string,
+): Promise<void> {
+  await prisma.connector.update({
+    where: { id },
+    data: {
+      status: ok ? "connected" : "needs_attention",
+      lastHealthAt: new Date(),
+      lastHealthInfo: info.slice(0, 240),
     },
   });
+}
+
+export async function createInboundWebhook(userId: string): Promise<{
+  id: string;
+  secret: string;
+  path: string;
+}> {
+  const secret = randomBytes(32).toString("base64url");
+  await saveConnectorToken(
+    userId,
+    "webhook",
+    secret,
+    { name: "Oretha webhook", eventCount: 0, lastEventAt: null, lastEventType: null },
+    { authType: "webhook", accountLabel: "Oretha webhook" },
+  );
+  const row = await prisma.connector.findUniqueOrThrow({
+    where: { userId_kind: { userId, kind: "webhook" } },
+    select: { id: true },
+  });
+  return { id: row.id, secret, path: `/api/connectors/webhook/${row.id}` };
+}
+
+export async function recordInboundWebhookEvent(
+  id: string,
+  providedSecret: string,
+  eventType: string,
+): Promise<boolean> {
+  const row = await prisma.connector.findFirst({
+    where: { id, kind: "webhook" },
+  });
+  if (!row) return false;
+  const expected = decryptSecret({
+    apiKeyCipher: row.tokenCipher,
+    iv: row.iv,
+    authTag: row.authTag,
+  });
+  const providedHash = createHash("sha256").update(providedSecret).digest();
+  const expectedHash = createHash("sha256").update(expected).digest();
+  if (!timingSafeEqual(providedHash, expectedHash)) return false;
+
+  let meta: Record<string, unknown> = {};
+  try {
+    meta = JSON.parse(row.meta || "{}") as Record<string, unknown>;
+  } catch {
+    meta = {};
+  }
+  const eventCount = typeof meta.eventCount === "number" ? meta.eventCount + 1 : 1;
+  const now = new Date();
+  await prisma.connector.update({
+    where: { id: row.id },
+    data: {
+      status: "connected",
+      lastSyncAt: now,
+      lastSyncInfo: `Received ${eventType.slice(0, 80)}`,
+      lastHealthAt: now,
+      lastHealthInfo: "Webhook event received",
+      meta: JSON.stringify({
+        ...meta,
+        name: "Oretha webhook",
+        eventCount,
+        lastEventAt: now.toISOString(),
+        lastEventType: eventType.slice(0, 80),
+      }),
+    },
+  });
+  return true;
 }
 
 export async function deleteConnector(

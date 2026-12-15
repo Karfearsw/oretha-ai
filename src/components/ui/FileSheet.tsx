@@ -55,7 +55,7 @@ export function FileSheet({
     <AnimatePresence>
       {open && (
         <motion.div
-          className="fixed inset-0 z-50 mx-auto flex max-w-[32rem] flex-col bg-sheet"
+          className="fixed inset-0 z-50 mx-auto flex max-w-[32rem] flex-col bg-sheet min-[600px]:max-w-[48rem]"
           initial={{ y: "100%" }}
           animate={{ y: 0 }}
           exit={{ y: "100%" }}

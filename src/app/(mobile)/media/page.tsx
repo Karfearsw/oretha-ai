@@ -56,8 +56,8 @@ export default function MediaLabPage() {
   };
 
   return (
-    <main className="pad-safe-top flex flex-col gap-5 px-4 pt-2">
-      <header>
+    <main className="pad-safe-top flex flex-col gap-5 px-4 pt-2 min-[1100px]:grid min-[1100px]:grid-cols-2 min-[1100px]:items-start">
+      <header className="min-[1100px]:col-span-2">
         <h1 className="font-display text-[26px] font-bold text-cream">
           Media Lab
         </h1>
@@ -66,10 +66,10 @@ export default function MediaLabPage() {
         </p>
       </header>
 
-      <SegmentedControl items={MODES} value={mode} onChange={setMode} />
+      <div className="min-[1100px]:col-span-2"><SegmentedControl items={MODES} value={mode} onChange={setMode} /></div>
 
-      <section aria-label="Workspace canvas" className="flex flex-col gap-3">
-        <div className="glass-card relative flex aspect-square items-center justify-center overflow-hidden rounded-[20px] border border-white/10">
+      <section aria-label="Workspace canvas" className="flex flex-col gap-3 min-[1100px]:col-span-2">
+        <div className="glass-card relative flex aspect-square items-center justify-center overflow-hidden rounded-[20px] border border-white/10 min-[600px]:aspect-[16/10] min-[840px]:aspect-[21/9]">
           <AnimatePresence mode="wait">
             <motion.div
               key={mode}
@@ -93,7 +93,7 @@ export default function MediaLabPage() {
         </div>
       </section>
 
-      <section aria-label="Prompt" className="flex flex-col gap-2.5">
+      <section aria-label="Prompt" className="flex flex-col gap-2.5 min-[1100px]:col-span-2">
         <textarea
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
@@ -148,7 +148,25 @@ export default function MediaLabPage() {
         </button>
       </section>
 
-      <section aria-label="Creative agents">
+      <section aria-label="Koloqua">
+        <button
+          onClick={() => router.push("/koloqua")}
+          className="glass-card glass-card-gold flex w-full items-center gap-3.5 rounded-[16px] border border-gold/30 bg-gold/10 p-4 text-left transition active:scale-[0.98]"
+        >
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gold/15 text-gold">
+            <OrethaIcon name="music" size={18} tone="gold" />
+          </span>
+          <span className="flex-1">
+            <span className="block text-[14.5px] font-semibold text-cream">Koloqua</span>
+            <span className="block text-[12px] leading-snug text-sand">
+              Free voice dictation that formats as you talk — spoken commands, fillers dropped, your names spelled your way. Free — no account needed.
+            </span>
+          </span>
+          <span className="text-[12px] font-semibold text-gold">Open →</span>
+        </button>
+      </section>
+
+      <section aria-label="Creative agents" className="min-[1100px]:col-span-2">
         <h2 className="mb-2.5 font-display text-[16px] font-bold text-cream">
           Creative crew
         </h2>
@@ -167,7 +185,7 @@ export default function MediaLabPage() {
         </div>
       </section>
 
-      <section aria-label="History">
+      <section aria-label="History" className="min-[1100px]:col-span-2">
         <h2 className="mb-2.5 font-display text-[16px] font-bold text-cream">
           Recent outputs
         </h2>
