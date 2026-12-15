@@ -37,6 +37,7 @@ import {
   recordProviderOutcome,
 } from "@/lib/billing";
 import type { PlanId } from "@/lib/plans";
+import { checkSafetyFloor, lastUserText } from "@/lib/safetyFloor";
 
 export type { ProviderConfig } from "@/lib/llmTypes";
 export { PROVIDER_DEFAULTS, PROVIDER_NAMES } from "@/lib/llmTypes";
@@ -545,8 +546,21 @@ export async function* streamChatWithTools(
     provider?: string;
     model?: string;
     plan?: PlanId;
+    /** Internal callers only (memory/mail/dictation plumbing). */
+    skipSafetyFloor?: boolean;
   },
 ): AsyncGenerator<StreamEvent> {
+  // Hard safety floor first: a blocked request never reaches a
+  // provider and never spends free-tier quota. See safetyFloor.ts.
+  if (!opts?.skipSafetyFloor) {
+    const userText = lastUserText(messages);
+    const block = userText ? checkSafetyFloor(userText) : null;
+    if (block) {
+      yield { type: "text", delta: block.response };
+      return;
+    }
+  }
+
   const providers = await chainForRequest(
     opts?.userId,
     { provider: opts?.provider, model: opts?.model },
@@ -628,6 +642,8 @@ export async function* streamChat(
     provider?: string;
     model?: string;
     plan?: PlanId;
+    /** Internal callers only (memory/mail/dictation plumbing). */
+    skipSafetyFloor?: boolean;
   },
 ): AsyncGenerator<string> {
   for await (const ev of streamChatWithTools(messages, undefined, opts)) {
@@ -645,8 +661,16 @@ export async function chatComplete(
     provider?: string;
     model?: string;
     plan?: PlanId;
+    /** Internal callers only (memory/mail/dictation plumbing). */
+    skipSafetyFloor?: boolean;
   },
 ): Promise<string> {
+  if (!opts?.skipSafetyFloor) {
+    const userText = lastUserText(messages);
+    const block = userText ? checkSafetyFloor(userText) : null;
+    if (block) return block.response;
+  }
+
   const providers = await chainForRequest(
     opts?.userId,
     { provider: opts?.provider, model: opts?.model },
