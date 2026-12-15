@@ -20,7 +20,7 @@ export default function GuidesPage() {
         </p>
       </header>
 
-      <section className="flex flex-col gap-2.5">
+      <section className="adaptive-grid gap-2.5">
         {GUIDES.map((g) => (
           <Link
             key={g.id}

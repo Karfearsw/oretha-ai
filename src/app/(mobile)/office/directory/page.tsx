@@ -87,7 +87,7 @@ export default function DirectoryPage() {
         ))}
       </div>
 
-      <div className="mt-4 flex flex-col gap-2.5">
+      <div className="adaptive-grid mt-4 gap-2.5">
         {staff.map((e) => (
           <button
             key={e.id}

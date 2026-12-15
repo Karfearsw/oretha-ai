@@ -23,7 +23,7 @@ export default function GuideDetailPage() {
   }
 
   return (
-    <main className="pad-safe-top flex flex-col px-4 pt-2">
+    <main className="pad-safe-top mx-auto flex w-full max-w-[48rem] flex-col px-4 pt-2">
       <button
         onClick={() => router.back()}
         aria-label="Back"

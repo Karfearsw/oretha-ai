@@ -68,7 +68,7 @@ export default function PulsePage() {
         </p>
       ) : (
         <>
-          <section aria-label="Key metrics" className="grid grid-cols-2 gap-3">
+          <section aria-label="Key metrics" className="grid grid-cols-2 gap-3 min-[600px]:grid-cols-[repeat(auto-fit,minmax(10rem,1fr))]">
             {data.metrics.map((m) => (
               <PulseMetricCard key={m.id} metric={m} />
             ))}
@@ -105,7 +105,7 @@ export default function PulsePage() {
                 triage mail, or run a workflow — then check back.
               </p>
             ) : (
-              <div className="flex flex-col gap-2.5">
+              <div className="adaptive-grid gap-2.5">
                 {data.notes.map((n, i) => (
                   <div
                     key={i}

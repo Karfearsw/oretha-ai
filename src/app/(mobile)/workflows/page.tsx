@@ -198,7 +198,7 @@ export default function WorkflowsPage() {
           </Button>
         </section>
       ) : (
-        <section className="flex flex-col gap-2.5">
+        <section className="adaptive-grid gap-2.5">
           {workflows.map((wf) => (
             <article
               key={wf.id}
@@ -291,7 +291,7 @@ export default function WorkflowsPage() {
           <h2 className="mb-2.5 flex items-center gap-2 font-display text-[16px] font-bold text-cream">
             <Clock size={15} className="text-clay" /> Recent runs
           </h2>
-          <div className="flex flex-col gap-2">
+          <div className="adaptive-grid gap-2">
             {runs.map((r) => (
               <div
                 key={r.id}

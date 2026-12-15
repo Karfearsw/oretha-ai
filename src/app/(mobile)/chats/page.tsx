@@ -186,7 +186,7 @@ export default function ChatsPage() {
               <button
                 aria-label="Exit select mode"
                 onClick={exitSelect}
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-elevated text-sand"
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-elevated text-sand min-[600px]:h-11 min-[600px]:w-11"
               >
                 <X size={18} />
               </button>
@@ -203,7 +203,7 @@ export default function ChatsPage() {
               )}
               <button
                 aria-label="Search chats"
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-elevated text-sand"
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-elevated text-sand min-[600px]:h-11 min-[600px]:w-11"
               >
                 <Search size={18} />
               </button>
@@ -211,7 +211,7 @@ export default function ChatsPage() {
                 aria-label="New chat"
                 onClick={newChat}
                 disabled={creating}
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-gold text-canvas disabled:opacity-60"
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-gold text-canvas disabled:opacity-60 min-[600px]:h-11 min-[600px]:w-11"
               >
                 <Plus size={18} />
               </button>
@@ -332,12 +332,12 @@ export default function ChatsPage() {
         <h2 className="mb-2.5 font-display text-[16px] font-bold text-cream">
           Quick launch
         </h2>
-        <div className="no-scrollbar -mx-4 flex gap-3 overflow-x-auto px-4 pb-1">
+        <div className="no-scrollbar -mx-4 flex gap-3 overflow-x-auto px-4 pb-1 min-[600px]:mx-0 min-[600px]:grid min-[600px]:grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))] min-[600px]:overflow-visible min-[600px]:px-0">
           {recent.map((a) => (
             <button
               key={a.id}
               onClick={() => setDetail(a)}
-              className="flex w-[104px] shrink-0 flex-col items-center gap-1.5 rounded-[16px] border border-white/8 bg-elevated p-3 transition active:scale-[0.97]"
+              className="flex w-[104px] shrink-0 flex-col items-center gap-1.5 rounded-[16px] border border-white/8 bg-elevated p-3 transition active:scale-[0.97] min-[600px]:w-auto"
             >
               <AgentAvatar agentId={a.id} name={a.name} size={44} status={a.status} />
               <span className="truncate text-[12px] font-semibold text-cream">
@@ -355,7 +355,7 @@ export default function ChatsPage() {
         <h2 className="mb-2.5 font-display text-[16px] font-bold text-cream">
           Agent Gallery
         </h2>
-        <div className="flex flex-col gap-2.5">
+        <div className="grid grid-cols-1 gap-2.5 min-[1200px]:grid-cols-2">
           {AGENTS.map((a) => (
             <div
               key={a.id}
