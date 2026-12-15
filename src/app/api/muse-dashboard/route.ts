@@ -1,4 +1,8 @@
 import { NextResponse } from "next/server";
+import {
+  isMissingSchemaError,
+  setupFinishingResponse,
+} from "@/lib/setupState";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
 import { ensureProfile, getDashboardState } from "@/lib/museDashboardServer";
@@ -47,6 +51,7 @@ export async function GET(req: Request) {
     const state = await getDashboardState(user.id, { from, to });
     return NextResponse.json(state);
   } catch (err) {
+    if (isMissingSchemaError(err)) return setupFinishingResponse();
     console.error("muse dashboard load failed:", err);
     return NextResponse.json(
       { error: "Couldn't load your dashboard." },
@@ -122,6 +127,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ ok: true });
   } catch (err) {
+    if (isMissingSchemaError(err)) return setupFinishingResponse();
     console.error("muse dashboard setup failed:", err);
     return NextResponse.json(
       { error: "Couldn't save your setup." },
@@ -179,6 +185,7 @@ export async function PATCH(req: Request) {
     if (!changed) return badRequest("Nothing to update.");
     return NextResponse.json({ ok: true, date });
   } catch (err) {
+    if (isMissingSchemaError(err)) return setupFinishingResponse();
     console.error("muse dashboard patch failed:", err);
     return NextResponse.json(
       { error: "Couldn't save that." },
@@ -212,6 +219,7 @@ export async function PUT(req: Request) {
 
     return NextResponse.json({ ok: true, count: rules.length });
   } catch (err) {
+    if (isMissingSchemaError(err)) return setupFinishingResponse();
     console.error("muse dashboard rules failed:", err);
     return NextResponse.json(
       { error: "Couldn't save your rules." },

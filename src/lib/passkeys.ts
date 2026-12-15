@@ -8,15 +8,24 @@ import { prisma } from "@/lib/prisma";
  * later would orphan every registered passkey, so it is a deliberate
  * constant with env overrides only for staging/preview domains:
  *   WEBAUTHN_RP_ID="aioretha.app"
- *   WEBAUTHN_ORIGIN="https://aioretha.app"   (comma-separated for more)
+ *   WEBAUTHN_ORIGIN="https://aioretha.app,https://www.aioretha.app"
+ *     (comma-separated for more)
+ * The site canonicalises to www.aioretha.app while the apex also
+ * serves, so BOTH origins must verify — the RP ID aioretha.app is
+ * valid for the www subdomain, but expectedOrigin must list the exact
+ * origin the browser is on or every ceremony fails.
  * In development (no env set) the RP ID/origin derive from the request
  * URL so localhost works. In production the request Host is never
  * trusted — unset env falls back to the canonical domain.
  */
 
 export const PASSKEY_RP_NAME = "Oretha AI";
-const PROD_RP_ID = "aioretha.app";
-const PROD_ORIGIN = "https://aioretha.app";
+export const PROD_RP_ID = "aioretha.app";
+/** Apex + www: both serve the site, so both must pass origin checks. */
+export const PROD_ORIGINS = [
+  "https://aioretha.app",
+  "https://www.aioretha.app",
+];
 export const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 
 export type RpConfig = { rpID: string; origins: string[] };
@@ -30,12 +39,12 @@ export function getRpConfig(req: Request): RpConfig {
   if (envRpId || (envOrigins && envOrigins.length > 0)) {
     return {
       rpID: envRpId || new URL(envOrigins![0]).hostname,
-      origins: envOrigins && envOrigins.length > 0 ? envOrigins : [PROD_ORIGIN],
+      origins: envOrigins && envOrigins.length > 0 ? envOrigins : [...PROD_ORIGINS],
     };
   }
 
   if (process.env.NODE_ENV === "production") {
-    return { rpID: PROD_RP_ID, origins: [PROD_ORIGIN] };
+    return { rpID: PROD_RP_ID, origins: [...PROD_ORIGINS] };
   }
 
   // Local development: derive from the request so localhost:3000 works

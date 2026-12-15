@@ -1,4 +1,8 @@
 import { NextResponse } from "next/server";
+import {
+  isMissingSchemaError,
+  setupFinishingResponse,
+} from "@/lib/setupState";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
 
@@ -14,9 +18,15 @@ export async function DELETE(
   const { id } = await params;
   // Ownership is part of the delete itself — another user's passkey id
   // simply matches nothing.
-  const deleted = await prisma.passkeyCredential.deleteMany({
-    where: { id, userId: session.id },
-  });
+  let deleted;
+  try {
+    deleted = await prisma.passkeyCredential.deleteMany({
+      where: { id, userId: session.id },
+    });
+  } catch (err) {
+    if (isMissingSchemaError(err)) return setupFinishingResponse();
+    throw err;
+  }
   if (deleted.count === 0) {
     return NextResponse.json(
       { error: "That passkey isn't on your account." },

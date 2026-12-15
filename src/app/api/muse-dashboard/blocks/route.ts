@@ -1,4 +1,8 @@
 import { NextResponse } from "next/server";
+import {
+  isMissingSchemaError,
+  setupFinishingResponse,
+} from "@/lib/setupState";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
 import {
@@ -65,6 +69,7 @@ export async function POST(req: Request) {
       level: levelForCoins(coins),
     });
   } catch (err) {
+    if (isMissingSchemaError(err)) return setupFinishingResponse();
     console.error("muse dashboard block toggle failed:", err);
     return NextResponse.json({ error: "Couldn't save that block." }, { status: 500 });
   }

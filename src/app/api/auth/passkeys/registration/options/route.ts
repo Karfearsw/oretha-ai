@@ -1,4 +1,8 @@
 import { NextResponse } from "next/server";
+import {
+  isMissingSchemaError,
+  setupFinishingResponse,
+} from "@/lib/setupState";
 import { generateRegistrationOptions } from "@simplewebauthn/server";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
@@ -44,6 +48,7 @@ export async function POST(req: Request) {
     });
     return NextResponse.json({ options });
   } catch (err) {
+    if (isMissingSchemaError(err)) return setupFinishingResponse();
     console.error(
       "passkey registration options failed:",
       err instanceof Error ? err.message : "unknown error",

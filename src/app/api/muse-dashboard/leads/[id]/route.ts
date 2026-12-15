@@ -1,4 +1,8 @@
 import { NextResponse } from "next/server";
+import {
+  isMissingSchemaError,
+  setupFinishingResponse,
+} from "@/lib/setupState";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
 import { LEAD_STATUSES, cleanText, dollarsToCents } from "@/lib/museDashboard";
@@ -74,6 +78,7 @@ export async function PATCH(
         : null,
     });
   } catch (err) {
+    if (isMissingSchemaError(err)) return setupFinishingResponse();
     console.error("muse dashboard lead update failed:", err);
     return NextResponse.json({ error: "Couldn't update that lead." }, { status: 500 });
   }
@@ -88,9 +93,15 @@ export async function DELETE(
     return NextResponse.json({ error: "Not signed in." }, { status: 401 });
   }
   const { id } = await params;
-  const result = await prisma.museLead.deleteMany({
-    where: { id, userId: user.id },
-  });
+  let result;
+  try {
+    result = await prisma.museLead.deleteMany({
+      where: { id, userId: user.id },
+    });
+  } catch (err) {
+    if (isMissingSchemaError(err)) return setupFinishingResponse();
+    throw err;
+  }
   if (result.count === 0) {
     return NextResponse.json({ error: "Lead not found." }, { status: 404 });
   }

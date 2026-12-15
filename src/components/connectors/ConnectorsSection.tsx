@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  ArrowLeft,
   Check,
   ChevronRight,
   Copy,
@@ -24,7 +25,8 @@ type ConnectorStatus =
   | "available"
   | "setup_needed"
   | "coming_soon"
-  | "needs_attention";
+  | "needs_attention"
+  | "setup_pending";
 
 interface ConnectorField {
   name: string;
@@ -66,6 +68,7 @@ interface ConnectorRow {
   lastHealthAt: string | null;
   lastHealthInfo: string | null;
   setupNeeded?: boolean;
+  setupPending?: boolean;
   helpHref?: string;
 }
 
@@ -75,6 +78,97 @@ const GOOGLE_SERVICE_ROWS = [
   { id: "drive", label: "Google Drive", detail: "Only files Oretha creates or you open with Oretha." },
   { id: "youtube", label: "YouTube", detail: "Read your channel first; uploads are optional." },
 ] as const;
+
+
+/* Wizard step 1: plain-language goals mapped to catalog categories.
+ * "Recommended" ids sort first in step 2; search and "show all"
+ * always reach every one of the 38 profiles. */
+const WIZARD_GOALS: {
+  id: string;
+  label: string;
+  detail: string;
+  categories: string[];
+  recommended: string[];
+}[] = [
+  {
+    id: "email-calendar",
+    label: "Email, calendar & files",
+    detail: "Inbox triage, your schedule, and documents",
+    categories: ["Google", "Communication"],
+    recommended: ["gmail", "gcalendar", "drive", "google", "email"],
+  },
+  {
+    id: "work",
+    label: "Tasks, docs & code",
+    detail: "Issues, pull requests, pages, and tables",
+    categories: ["Work & code"],
+    recommended: ["github", "linear", "notion"],
+  },
+  {
+    id: "talk",
+    label: "Messages & calls",
+    detail: "Chat, servers, phone numbers, and SMS",
+    categories: ["Communication"],
+    recommended: ["slack", "discord", "email", "telnyx"],
+  },
+  {
+    id: "sell",
+    label: "Sell & get paid",
+    detail: "Store, payments, customers, and deals",
+    categories: ["Commerce", "CRM & sales", "Finance"],
+    recommended: ["shopify", "stripe", "hubspot"],
+  },
+  {
+    id: "money",
+    label: "Money & books",
+    detail: "Payments, invoices, and accounting",
+    categories: ["Finance"],
+    recommended: ["stripe", "quickbooks"],
+  },
+  {
+    id: "audience",
+    label: "Grow my audience",
+    detail: "Video and social accounts",
+    categories: ["Social & video", "Google"],
+    recommended: ["youtube", "x", "instagram", "tiktok"],
+  },
+  {
+    id: "meetings",
+    label: "Meetings & bookings",
+    detail: "Calls, recordings, and scheduling links",
+    categories: ["Meetings & scheduling", "Google"],
+    recommended: ["calendly", "zoom", "gcalendar"],
+  },
+  {
+    id: "automate",
+    label: "Automate busywork",
+    detail: "Send events between Oretha and other tools",
+    categories: ["Automation"],
+    recommended: ["zapier", "make", "webhook", "n8n"],
+  },
+  {
+    id: "build",
+    label: "Websites, data & AI models",
+    detail: "Deploys, databases, and your own model keys",
+    categories: ["Data & infrastructure", "AI models", "Work & code"],
+    recommended: ["vercel", "groq", "openai", "anthropic"],
+  },
+  {
+    id: "everything",
+    label: "Show me everything",
+    detail: "All connectors, no filtering",
+    categories: [],
+    recommended: [],
+  },
+];
+
+const WIZARD_STEP_LABELS = [
+  "What do you want to do?",
+  "Pick a connector",
+  "Check the permission",
+  "Connect it",
+  "Test & done",
+];
 
 function statusLabel(status: ConnectorStatus): string {
   switch (status) {
@@ -88,6 +182,8 @@ function statusLabel(status: ConnectorStatus): string {
       return "Coming soon";
     case "needs_attention":
       return "Needs attention";
+    case "setup_pending":
+      return "Setup finishing";
   }
 }
 
@@ -101,6 +197,8 @@ function statusTone(status: ConnectorStatus): ChipTone {
       return "violet";
     case "needs_attention":
       return "alert";
+    case "setup_pending":
+      return "violet";
     default:
       return "neutral";
   }
@@ -140,6 +238,17 @@ export function ConnectorsSection() {
   } | null>(null);
   const [googleServices, setGoogleServices] = useState<string[]>([]);
   const [googleOptions, setGoogleOptions] = useState<string[]>([]);
+  const [setupPending, setSetupPending] = useState(false);
+  const [setupMessage, setSetupMessage] = useState<string | null>(null);
+
+  /* Connector wizard (primary flow). Reuses the same selected-row
+   * state and connect/health handlers as the catalog detail sheet. */
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardStep, setWizardStep] = useState(1);
+  const [wizardGoalId, setWizardGoalId] = useState<string | null>(null);
+  const [wizardQuery, setWizardQuery] = useState("");
+  const [wizardShowAll, setWizardShowAll] = useState(false);
+  const [wizardDoneNote, setWizardDoneNote] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const data = await fetch("/api/connectors")
@@ -150,6 +259,10 @@ export function ConnectorsSection() {
       .catch(() => null);
     if (Array.isArray(data?.connectors)) {
       setConnectors(data.connectors);
+      setSetupPending(Boolean(data.setupPending));
+      setSetupMessage(
+        typeof data.message === "string" ? data.message : null,
+      );
       setLoadError(null);
     } else {
       setLoadError("Connectors could not load — pull to refresh or try again.");
@@ -169,6 +282,11 @@ export function ConnectorsSection() {
     if (connected) {
       setBanner(`Google connected: ${connected.split(",").join(", ")}.`);
       setSelectedId("google");
+      setWizardDoneNote(
+        `Google connected: ${connected.split(",").join(", ")}.`,
+      );
+      setWizardStep(5);
+      setWizardOpen(true);
     } else if (error === "setup_needed") {
       setBanner("Google setup is not finished on the server yet. Open Google for the owner steps.");
       setSelectedId("google");
@@ -244,8 +362,8 @@ export function ConnectorsSection() {
 
   const connectedCount = connectors.filter((row) => row.connected).length;
 
-  async function submitKeyForm() {
-    if (!selected || busy) return;
+  async function submitKeyForm(): Promise<boolean> {
+    if (!selected || busy) return false;
     setBusy(true);
     setFormError(null);
     setFormNote(null);
@@ -258,7 +376,7 @@ export function ConnectorsSection() {
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.ok) {
         setFormError(data?.error ?? "That did not verify — check the details and try again.");
-        return;
+        return false;
       }
       if (selected.id === "github" || selected.id === "linear") {
         await fetch("/api/connectors/sync", { method: "POST" }).catch(() => {});
@@ -270,15 +388,18 @@ export function ConnectorsSection() {
           ? "Connected and verified. Assigned work is syncing to the task board."
           : "Connected and verified live.",
       );
+      if (wizardOpen) setWizardStep(5);
+      return true;
     } catch {
       setFormError("Connection check failed — check your internet and try again.");
+      return false;
     } finally {
       setBusy(false);
     }
   }
 
-  async function createWebhook() {
-    if (busy) return;
+  async function createWebhook(): Promise<boolean> {
+    if (busy) return false;
     setBusy(true);
     setFormError(null);
     setFormNote(null);
@@ -291,13 +412,16 @@ export function ConnectorsSection() {
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.webhook) {
         setFormError(data?.error ?? "Webhook could not be created — try again.");
-        return;
+        return false;
       }
       setWebhookSecret(data.webhook);
       await load();
       setFormNote("Webhook created. Copy the secret now — it is shown once.");
+      if (wizardOpen) setWizardStep(5);
+      return true;
     } catch {
       setFormError("Webhook could not be created — try again.");
+      return false;
     } finally {
       setBusy(false);
     }
@@ -388,192 +512,88 @@ export function ConnectorsSection() {
     })),
   );
 
-  return (
-    <section aria-label="Connectors" className="flex flex-col gap-3">
-      <div className="flex items-end justify-between gap-3">
-        <div>
-          <h2 className="flex items-center gap-2 font-display text-[16px] font-bold text-cream">
-            <Plug size={16} className="text-gold" /> Connectors
-          </h2>
+
+
+  const wizardGoal =
+    WIZARD_GOALS.find((goal) => goal.id === wizardGoalId) ?? null;
+  const wizardRows = useMemo(() => {
+    const needle = wizardQuery.trim().toLowerCase();
+    if (needle) {
+      // Search always covers every profile, whatever the goal was.
+      return connectors.filter((row) =>
+        [row.name, row.category, row.desc, ...row.enables]
+          .join(" ")
+          .toLowerCase()
+          .includes(needle),
+      );
+    }
+    if (!wizardGoal || wizardShowAll || wizardGoal.categories.length === 0) {
+      return connectors;
+    }
+    const recommended = new Set(wizardGoal.recommended);
+    const inGoal = connectors.filter(
+      (row) =>
+        wizardGoal.categories.includes(row.category) ||
+        recommended.has(row.id),
+    );
+    return [
+      ...inGoal.filter((row) => recommended.has(row.id)),
+      ...inGoal.filter((row) => !recommended.has(row.id)),
+    ];
+  }, [connectors, wizardGoal, wizardQuery, wizardShowAll]);
+
+  function openWizard() {
+    setWizardStep(1);
+    setWizardGoalId(null);
+    setWizardQuery("");
+    setWizardShowAll(false);
+    setWizardDoneNote(null);
+    setFormError(null);
+    setFormNote(null);
+    setSelectedId(null);
+    setWizardOpen(true);
+  }
+
+  function closeWizard() {
+    setWizardOpen(false);
+    setSelectedId(null);
+    setWizardDoneNote(null);
+  }
+
+  function pickWizardGoal(goalId: string) {
+    setWizardGoalId(goalId);
+    setWizardQuery("");
+    setWizardShowAll(goalId === "everything");
+    setWizardStep(2);
+  }
+
+  function pickWizardConnector(id: string) {
+    setSelectedId(id);
+    setWizardDoneNote(null);
+    setWizardStep(3);
+  }
+
+  /* The actual connect controls — Google sign-in picker, API-key form
+   * with live validation, webhook creation, mailroom link — shared
+   * verbatim by the catalog detail sheet and wizard step 4, so both
+   * flows validate, store, and report identically. */
+  function renderConnectControls() {
+    if (!selected) return null;
+    if (setupPending && selected.id !== "email") {
+      return (
+        <div className="mt-4 rounded-[16px] border border-violet/30 bg-violet/10 p-4">
+          <p className="text-[13.5px] font-semibold text-cream">
+            Setup is still finishing
+          </p>
           <p className="mt-1 text-[12.5px] leading-snug text-sand">
-            {loading
-              ? "Loading connector profiles…"
-              : `${connectedCount} connected · ${connectors.length} profiles. Tap any connector for what it enables, what permission it asks for, and guided setup.`}
+            {setupMessage ??
+              "Connecting opens again in a minute — try again shortly. Nothing you saved is lost."}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void load()}
-          aria-label="Refresh connectors"
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/10 bg-elevated text-sand transition hover:text-cream"
-        >
-          <RefreshCw size={16} />
-        </button>
-      </div>
-
-      {banner && (
-        <p className="rounded-[14px] border border-gold/30 bg-gold/10 px-3.5 py-3 text-[13px] leading-snug text-cream">
-          {banner}
-        </p>
-      )}
-      {loadError && (
-        <p className="rounded-[14px] border border-alert/30 bg-alert/10 px-3.5 py-3 text-[13px] text-alert">
-          {loadError}
-        </p>
-      )}
-
-      <label className="flex min-h-11 items-center gap-2 rounded-[14px] border border-white/10 bg-elevated px-3.5">
-        <Search size={16} className="shrink-0 text-sand" />
-        <span className="sr-only">Search connectors</span>
-        <input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search Gmail, Shopify, webhooks…"
-          className="min-w-0 flex-1 bg-transparent py-3 text-[14px] text-cream outline-none placeholder:text-clay"
-        />
-      </label>
-
-      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
-        {categories.map((item) => (
-          <button
-            key={item}
-            type="button"
-            onClick={() => setCategory(item)}
-            aria-pressed={category === item}
-            className={`min-h-11 shrink-0 rounded-full border px-4 text-[13px] font-semibold transition ${
-              category === item
-                ? "border-gold/60 bg-gold/15 text-gold"
-                : "border-white/10 bg-elevated text-sand hover:text-cream"
-            }`}
-          >
-            {item}
-          </button>
-        ))}
-      </div>
-
-      {loading ? (
-        <div className="flex min-h-32 items-center justify-center rounded-[18px] border border-white/8 bg-elevated text-sand">
-          <Loader2 size={18} className="mr-2 animate-spin" /> Loading…
-        </div>
-      ) : visible.length === 0 ? (
-        <p className="rounded-[18px] border border-white/8 bg-elevated p-4 text-[13px] text-sand">
-          No connectors match that search.
-        </p>
-      ) : (
-        grouped.map(([group, rows]) => (
-          <div key={group} className="flex flex-col gap-2.5">
-            <h3 className="pt-1 text-[12px] font-bold uppercase tracking-[0.12em] text-sand">
-              {group}
-            </h3>
-            <div className="grid grid-cols-1 gap-2.5 min-[600px]:grid-cols-2 min-[1024px]:grid-cols-3">
-              {rows.map((row) => (
-                <button
-                  key={row.id}
-                  type="button"
-                  onClick={() => setSelectedId(row.id)}
-                  className="flex min-h-[104px] items-start gap-3 rounded-[18px] border border-white/8 bg-elevated p-3.5 text-left shadow-[inset_0_1px_0_rgba(255,255,255,.05)] transition hover:border-white/15 active:scale-[0.99]"
-                >
-                  <ConnectorIcon id={row.id} name={row.name} brandColor={row.brandColor} />
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-start justify-between gap-2">
-                      <span className="font-display text-[14.5px] font-bold leading-tight text-cream">
-                        {row.name}
-                      </span>
-                      <ChevronRight size={16} className="mt-0.5 shrink-0 text-sand" />
-                    </span>
-                    <span className="mt-1 line-clamp-2 block text-[12px] leading-snug text-sand">
-                      {row.connected && row.accountLabel
-                        ? row.accountLabel
-                        : row.desc}
-                    </span>
-                    <span className="mt-2 flex flex-wrap items-center gap-1.5">
-                      <Chip tone={statusTone(row.status)}>
-                        {row.status === "connected" && <Check size={11} />}
-                        {statusLabel(row.status)}
-                      </Chip>
-                      <span className="text-[11px] font-medium text-sand">
-                        {authLabel(row)}
-                      </span>
-                    </span>
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-        ))
-      )}
-
-      <Sheet
-        open={selected !== null}
-        onClose={() => setSelectedId(null)}
-        title={selected?.name ?? "Connector"}
-        maxWidth="42rem"
-      >
-        {selected && (
-          <div className="max-h-[78dvh] overflow-y-auto pb-5 pr-1">
-            <div className="flex items-start gap-3.5">
-              <ConnectorIcon
-                id={selected.id}
-                name={selected.name}
-                brandColor={selected.brandColor}
-                size={56}
-              />
-              <div className="min-w-0 flex-1">
-                <p className="text-[13.5px] leading-snug text-sand">{selected.desc}</p>
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  <Chip tone={statusTone(selected.status)}>
-                    {selected.status === "connected" && <Check size={11} />}
-                    {statusLabel(selected.status)}
-                  </Chip>
-                  <Chip tone="outline">{selected.category}</Chip>
-                  <Chip tone="outline">{authLabel(selected)}</Chip>
-                </div>
-                {selected.connected && selected.accountLabel && (
-                  <p className="mt-2 break-all text-[12.5px] font-semibold text-cream">
-                    {selected.accountLabel}
-                  </p>
-                )}
-                {selected.lastHealthInfo && (
-                  <p className="mt-1 text-[12px] leading-snug text-sand">
-                    Last check: {selected.lastHealthInfo}
-                  </p>
-                )}
-                {selected.lastSyncInfo && selected.lastSyncInfo !== "mailroom" && (
-                  <p className="mt-1 text-[12px] leading-snug text-sand">
-                    Last activity: {selected.lastSyncInfo}
-                  </p>
-                )}
-              </div>
-            </div>
-
-            <div className="mt-5 grid gap-4 min-[600px]:grid-cols-2">
-              <div className="rounded-[16px] border border-white/8 bg-elevated p-4">
-                <h3 className="font-display text-[14px] font-bold text-cream">
-                  What it enables
-                </h3>
-                <ul className="mt-2 flex flex-col gap-1.5">
-                  {selected.enables.map((item) => (
-                    <li key={item} className="flex gap-2 text-[12.5px] leading-snug text-sand">
-                      <Check size={14} className="mt-0.5 shrink-0 text-gold" />
-                      {item}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <div className="rounded-[16px] border border-white/8 bg-elevated p-4">
-                <h3 className="flex items-center gap-1.5 font-display text-[14px] font-bold text-cream">
-                  <ShieldCheck size={15} className="text-gold" /> Permission asked
-                </h3>
-                <ul className="mt-2 flex flex-col gap-1.5">
-                  {selected.permissions.map((item) => (
-                    <li key={item} className="text-[12.5px] leading-snug text-sand">
-                      {item}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-
+      );
+    }
+    return (
+      <>
             {(selected.id === "google" || selected.googleService) && (
               <div className="mt-4 rounded-[16px] border border-gold/25 bg-gold/8 p-4">
                 <h3 className="font-display text-[15px] font-bold text-cream">
@@ -761,7 +781,9 @@ export function ConnectorsSection() {
                   </div>
                 )}
 
-                {selected.keyConnectable && selected.availability === "available" && (
+                {selected.id !== "webhook" &&
+                  selected.keyConnectable &&
+                  selected.availability === "available" && (
                   <form
                     className="mt-4 flex flex-col gap-3"
                     onSubmit={(event) => {
@@ -841,6 +863,220 @@ export function ConnectorsSection() {
               </div>
             )}
 
+      </>
+    );
+  }
+
+  return (
+    <section aria-label="Connectors" className="flex flex-col gap-3">
+      <div className="flex items-end justify-between gap-3">
+        <div>
+          <h2 className="flex items-center gap-2 font-display text-[16px] font-bold text-cream">
+            <Plug size={16} className="text-gold" /> Connectors
+          </h2>
+          <p className="mt-1 text-[12.5px] leading-snug text-sand">
+            {loading
+              ? "Loading connector profiles…"
+              : `${connectedCount} connected · ${connectors.length} profiles. Tap any connector for what it enables, what permission it asks for, and guided setup.`}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void load()}
+          aria-label="Refresh connectors"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/10 bg-elevated text-sand transition hover:text-cream"
+        >
+          <RefreshCw size={16} />
+        </button>
+      </div>
+
+      {banner && (
+        <p className="rounded-[14px] border border-gold/30 bg-gold/10 px-3.5 py-3 text-[13px] leading-snug text-cream">
+          {banner}
+        </p>
+      )}
+      {loadError && (
+        <p className="rounded-[14px] border border-alert/30 bg-alert/10 px-3.5 py-3 text-[13px] text-alert">
+          {loadError}
+        </p>
+      )}
+
+      {setupPending && (
+        <p className="rounded-[14px] border border-violet/30 bg-violet/10 px-3.5 py-3 text-[13px] leading-snug text-cream">
+          {setupMessage ??
+            "Setup is still finishing — connectors open again in a minute. You can still browse everything below."}
+        </p>
+      )}
+
+      <button
+        type="button"
+        onClick={openWizard}
+        disabled={loading}
+        className="flex min-h-12 w-full items-center justify-center gap-2 rounded-[16px] bg-gradient-to-r from-gold to-violet px-5 py-3 font-display text-[15px] font-bold text-canvas transition hover:opacity-90 active:scale-[0.99] disabled:opacity-50"
+      >
+        <Plug size={17} aria-hidden /> Connect something
+      </button>
+      <p className="-mt-1 text-center text-[12px] leading-snug text-sand">
+        Guided, step by step — or browse the full catalog below.
+      </p>
+
+      <h3 className="pt-2 font-display text-[14px] font-bold text-cream">
+        Browse all connectors
+      </h3>
+
+      <label className="flex min-h-11 items-center gap-2 rounded-[14px] border border-white/10 bg-elevated px-3.5">
+        <Search size={16} className="shrink-0 text-sand" />
+        <span className="sr-only">Search connectors</span>
+        <input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search Gmail, Shopify, webhooks…"
+          className="min-w-0 flex-1 bg-transparent py-3 text-[14px] text-cream outline-none placeholder:text-clay"
+        />
+      </label>
+
+      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
+        {categories.map((item) => (
+          <button
+            key={item}
+            type="button"
+            onClick={() => setCategory(item)}
+            aria-pressed={category === item}
+            className={`min-h-11 shrink-0 rounded-full border px-4 text-[13px] font-semibold transition ${
+              category === item
+                ? "border-gold/60 bg-gold/15 text-gold"
+                : "border-white/10 bg-elevated text-sand hover:text-cream"
+            }`}
+          >
+            {item}
+          </button>
+        ))}
+      </div>
+
+      {loading ? (
+        <div className="flex min-h-32 items-center justify-center rounded-[18px] border border-white/8 bg-elevated text-sand">
+          <Loader2 size={18} className="mr-2 animate-spin" /> Loading…
+        </div>
+      ) : visible.length === 0 ? (
+        <p className="rounded-[18px] border border-white/8 bg-elevated p-4 text-[13px] text-sand">
+          No connectors match that search.
+        </p>
+      ) : (
+        grouped.map(([group, rows]) => (
+          <div key={group} className="flex flex-col gap-2.5">
+            <h3 className="pt-1 text-[12px] font-bold uppercase tracking-[0.12em] text-sand">
+              {group}
+            </h3>
+            <div className="grid grid-cols-1 gap-2.5 min-[600px]:grid-cols-2 min-[1024px]:grid-cols-3">
+              {rows.map((row) => (
+                <button
+                  key={row.id}
+                  type="button"
+                  onClick={() => setSelectedId(row.id)}
+                  className="flex min-h-[104px] items-start gap-3 rounded-[18px] border border-white/8 bg-elevated p-3.5 text-left shadow-[inset_0_1px_0_rgba(255,255,255,.05)] transition hover:border-white/15 active:scale-[0.99]"
+                >
+                  <ConnectorIcon id={row.id} name={row.name} brandColor={row.brandColor} />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-start justify-between gap-2">
+                      <span className="font-display text-[14.5px] font-bold leading-tight text-cream">
+                        {row.name}
+                      </span>
+                      <ChevronRight size={16} className="mt-0.5 shrink-0 text-sand" />
+                    </span>
+                    <span className="mt-1 line-clamp-2 block text-[12px] leading-snug text-sand">
+                      {row.connected && row.accountLabel
+                        ? row.accountLabel
+                        : row.desc}
+                    </span>
+                    <span className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <Chip tone={statusTone(row.status)}>
+                        {row.status === "connected" && <Check size={11} />}
+                        {statusLabel(row.status)}
+                      </Chip>
+                      <span className="text-[11px] font-medium text-sand">
+                        {authLabel(row)}
+                      </span>
+                    </span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ))
+      )}
+
+      <Sheet
+        open={selected !== null && !wizardOpen}
+        onClose={() => setSelectedId(null)}
+        title={selected?.name ?? "Connector"}
+        maxWidth="42rem"
+      >
+        {selected && (
+          <div className="max-h-[78dvh] overflow-y-auto pb-5 pr-1">
+            <div className="flex items-start gap-3.5">
+              <ConnectorIcon
+                id={selected.id}
+                name={selected.name}
+                brandColor={selected.brandColor}
+                size={56}
+              />
+              <div className="min-w-0 flex-1">
+                <p className="text-[13.5px] leading-snug text-sand">{selected.desc}</p>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  <Chip tone={statusTone(selected.status)}>
+                    {selected.status === "connected" && <Check size={11} />}
+                    {statusLabel(selected.status)}
+                  </Chip>
+                  <Chip tone="outline">{selected.category}</Chip>
+                  <Chip tone="outline">{authLabel(selected)}</Chip>
+                </div>
+                {selected.connected && selected.accountLabel && (
+                  <p className="mt-2 break-all text-[12.5px] font-semibold text-cream">
+                    {selected.accountLabel}
+                  </p>
+                )}
+                {selected.lastHealthInfo && (
+                  <p className="mt-1 text-[12px] leading-snug text-sand">
+                    Last check: {selected.lastHealthInfo}
+                  </p>
+                )}
+                {selected.lastSyncInfo && selected.lastSyncInfo !== "mailroom" && (
+                  <p className="mt-1 text-[12px] leading-snug text-sand">
+                    Last activity: {selected.lastSyncInfo}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="mt-5 grid gap-4 min-[600px]:grid-cols-2">
+              <div className="rounded-[16px] border border-white/8 bg-elevated p-4">
+                <h3 className="font-display text-[14px] font-bold text-cream">
+                  What it enables
+                </h3>
+                <ul className="mt-2 flex flex-col gap-1.5">
+                  {selected.enables.map((item) => (
+                    <li key={item} className="flex gap-2 text-[12.5px] leading-snug text-sand">
+                      <Check size={14} className="mt-0.5 shrink-0 text-gold" />
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div className="rounded-[16px] border border-white/8 bg-elevated p-4">
+                <h3 className="flex items-center gap-1.5 font-display text-[14px] font-bold text-cream">
+                  <ShieldCheck size={15} className="text-gold" /> Permission asked
+                </h3>
+                <ul className="mt-2 flex flex-col gap-1.5">
+                  {selected.permissions.map((item) => (
+                    <li key={item} className="text-[12.5px] leading-snug text-sand">
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
+            {renderConnectControls()}
             {formError && (
               <p className="mt-4 rounded-[12px] border border-alert/30 bg-alert/10 px-3.5 py-3 text-[12.5px] leading-snug text-alert">
                 {formError}
@@ -908,6 +1144,376 @@ export function ConnectorsSection() {
             )}
           </div>
         )}
+      </Sheet>
+      <Sheet
+        open={wizardOpen}
+        onClose={closeWizard}
+        title="Connect something"
+        maxWidth="42rem"
+      >
+        <div className="max-h-[78dvh] overflow-y-auto pb-5 pr-1">
+          {/* Progress + back */}
+          <div className="flex items-center gap-3">
+            {wizardStep > 1 ? (
+              <button
+                type="button"
+                onClick={() => setWizardStep((step) => Math.max(1, step - 1))}
+                className="flex min-h-11 shrink-0 items-center gap-1 rounded-full border border-white/10 bg-elevated px-3.5 text-[13px] font-semibold text-sand transition hover:text-cream"
+              >
+                <ArrowLeft size={15} aria-hidden /> Back
+              </button>
+            ) : (
+              <span className="min-h-11 shrink-0" aria-hidden />
+            )}
+            <div className="min-w-0 flex-1">
+              <p className="text-[12px] font-bold uppercase tracking-[0.12em] text-gold">
+                Step {wizardStep} of 5
+              </p>
+              <div
+                className="mt-1.5 flex gap-1.5"
+                role="progressbar"
+                aria-valuenow={wizardStep}
+                aria-valuemin={1}
+                aria-valuemax={5}
+                aria-label={`Step ${wizardStep} of 5: ${WIZARD_STEP_LABELS[wizardStep - 1]}`}
+              >
+                {WIZARD_STEP_LABELS.map((label, index) => (
+                  <span
+                    key={label}
+                    className={`h-1.5 flex-1 rounded-full ${
+                      index < wizardStep ? "bg-gold" : "bg-white/12"
+                    }`}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+          <h3 className="mt-4 font-display text-[19px] font-bold text-cream">
+            {WIZARD_STEP_LABELS[wizardStep - 1]}
+          </h3>
+
+          {wizardStep === 1 && (
+            <div className="mt-3 flex flex-col gap-2.5">
+              <p className="text-[13px] leading-snug text-sand">
+                Tell Oretha what you want help with. You can connect more
+                later — one at a time is fine.
+              </p>
+              {WIZARD_GOALS.map((goal) => (
+                <button
+                  key={goal.id}
+                  type="button"
+                  onClick={() => pickWizardGoal(goal.id)}
+                  className="flex min-h-11 items-center gap-3 rounded-[16px] border border-white/8 bg-elevated p-3.5 text-left transition hover:border-gold/40 active:scale-[0.99]"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-display text-[14.5px] font-bold text-cream">
+                      {goal.label}
+                    </span>
+                    <span className="mt-0.5 block text-[12px] leading-snug text-sand">
+                      {goal.detail}
+                    </span>
+                  </span>
+                  <ChevronRight size={16} className="shrink-0 text-sand" aria-hidden />
+                </button>
+              ))}
+            </div>
+          )}
+
+          {wizardStep === 2 && (
+            <div className="mt-3 flex flex-col gap-3">
+              <label className="flex min-h-11 items-center gap-2 rounded-[14px] border border-white/10 bg-elevated px-3.5">
+                <Search size={16} className="shrink-0 text-sand" aria-hidden />
+                <span className="sr-only">Search all connectors</span>
+                <input
+                  value={wizardQuery}
+                  onChange={(event) => setWizardQuery(event.target.value)}
+                  placeholder="Search all connectors…"
+                  className="min-w-0 flex-1 bg-transparent py-3 text-[14px] text-cream outline-none placeholder:text-clay"
+                />
+              </label>
+              <p className="text-[12.5px] leading-snug text-sand">
+                {wizardQuery.trim()
+                  ? `${wizardRows.length} match${wizardRows.length === 1 ? "" : "es"} across all ${connectors.length} connectors.`
+                  : wizardShowAll || !wizardGoal || wizardGoal.categories.length === 0
+                    ? `All ${connectors.length} connectors.`
+                    : `Recommended for “${wizardGoal.label}” first — ${wizardRows.length} shown.`}
+              </p>
+              {wizardRows.length === 0 ? (
+                <p className="rounded-[16px] border border-white/8 bg-elevated p-4 text-[13px] text-sand">
+                  No connectors match that search.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 gap-2.5 min-[600px]:grid-cols-2">
+                  {wizardRows.map((row) => (
+                    <button
+                      key={row.id}
+                      type="button"
+                      onClick={() => pickWizardConnector(row.id)}
+                      className="flex min-h-[88px] items-start gap-3 rounded-[16px] border border-white/8 bg-elevated p-3.5 text-left transition hover:border-gold/40 active:scale-[0.99]"
+                    >
+                      <ConnectorIcon id={row.id} name={row.name} brandColor={row.brandColor} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-display text-[14.5px] font-bold leading-tight text-cream">
+                          {row.name}
+                        </span>
+                        <span className="mt-1 line-clamp-2 block text-[12px] leading-snug text-sand">
+                          {row.desc}
+                        </span>
+                        <span className="mt-2 flex flex-wrap items-center gap-1.5">
+                          <Chip tone={statusTone(row.status)}>
+                            {row.status === "connected" && <Check size={11} aria-hidden />}
+                            {statusLabel(row.status)}
+                          </Chip>
+                          {wizardGoal?.recommended.includes(row.id) &&
+                            !wizardQuery.trim() && (
+                              <span className="text-[11px] font-semibold text-gold">
+                                Recommended
+                              </span>
+                            )}
+                        </span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {!wizardShowAll && !wizardQuery.trim() && (
+                <button
+                  type="button"
+                  onClick={() => setWizardShowAll(true)}
+                  className="flex min-h-11 items-center justify-center rounded-full border border-white/10 px-4 text-[13px] font-semibold text-sand transition hover:text-cream"
+                >
+                  Show all {connectors.length} connectors
+                </button>
+              )}
+            </div>
+          )}
+
+          {wizardStep === 3 && selected && (
+            <div className="mt-3 flex flex-col gap-4">
+              <div className="flex items-start gap-3.5">
+                <ConnectorIcon
+                  id={selected.id}
+                  name={selected.name}
+                  brandColor={selected.brandColor}
+                  size={56}
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="font-display text-[16px] font-bold text-cream">
+                    {selected.name}
+                  </p>
+                  <p className="mt-0.5 text-[13px] leading-snug text-sand">
+                    {selected.desc}
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    <Chip tone={statusTone(selected.status)}>
+                      {statusLabel(selected.status)}
+                    </Chip>
+                    <Chip tone="outline">{authLabel(selected)}</Chip>
+                  </div>
+                </div>
+              </div>
+              <div className="grid gap-3 min-[600px]:grid-cols-2">
+                <div className="rounded-[16px] border border-white/8 bg-elevated p-4">
+                  <h4 className="font-display text-[14px] font-bold text-cream">
+                    What it enables
+                  </h4>
+                  <ul className="mt-2 flex flex-col gap-1.5">
+                    {selected.enables.map((item) => (
+                      <li key={item} className="flex gap-2 text-[12.5px] leading-snug text-sand">
+                        <Check size={14} className="mt-0.5 shrink-0 text-gold" aria-hidden />
+                        {item}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="rounded-[16px] border border-white/8 bg-elevated p-4">
+                  <h4 className="flex items-center gap-1.5 font-display text-[14px] font-bold text-cream">
+                    <ShieldCheck size={15} className="text-gold" aria-hidden />
+                    Permission you are giving
+                  </h4>
+                  <ul className="mt-2 flex flex-col gap-1.5">
+                    {selected.permissions.map((item) => (
+                      <li key={item} className="text-[12.5px] leading-snug text-sand">
+                        {item}
+                      </li>
+                    ))}
+                    {(selected.optionalScopes ?? []).map((option) => (
+                      <li key={option.id} className="text-[12.5px] leading-snug text-sand">
+                        Optional, off unless you turn it on: {option.label.toLowerCase()}.
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+              <p className="text-[12.5px] leading-snug text-sand">
+                You can disconnect any time from the catalog below — Oretha
+                deletes the stored credential.
+              </p>
+              <Button
+                variant="gradient"
+                size="md"
+                onClick={() => setWizardStep(4)}
+                className="min-h-11 w-full"
+              >
+                Looks right — continue
+              </Button>
+              <button
+                type="button"
+                onClick={() => setWizardStep(2)}
+                className="flex min-h-11 items-center justify-center rounded-full border border-white/10 px-4 text-[13px] font-semibold text-sand transition hover:text-cream"
+              >
+                Pick a different connector
+              </button>
+            </div>
+          )}
+
+          {wizardStep === 4 && selected && (
+            <div className="mt-3 flex flex-col gap-3">
+              <div className="flex items-center gap-3">
+                <ConnectorIcon id={selected.id} name={selected.name} brandColor={selected.brandColor} />
+                <p className="text-[13.5px] leading-snug text-sand">
+                  Connecting <strong className="text-cream">{selected.name}</strong>.
+                  {selected.id === "google" || selected.googleService
+                    ? " Google will ask you to approve on its own screen, then bring you back here."
+                    : selected.id === "email"
+                      ? " The mailroom opens to finish this one."
+                      : " Oretha checks your details live before saving anything."}
+                </p>
+              </div>
+              {renderConnectControls()}
+              {formError && (
+                <p role="alert" className="rounded-[12px] border border-alert/30 bg-alert/10 px-3.5 py-3 text-[12.5px] leading-snug text-alert">
+                  {formError}
+                </p>
+              )}
+              {formNote && (
+                <p className="rounded-[12px] border border-complete/30 bg-complete/10 px-3.5 py-3 text-[12.5px] leading-snug text-cream">
+                  {formNote}
+                </p>
+              )}
+            </div>
+          )}
+
+          {wizardStep === 5 && (
+            <div className="mt-3 flex flex-col gap-4">
+              <div className="rounded-[16px] border border-complete/30 bg-complete/10 p-4">
+                <p className="flex items-center gap-2 font-display text-[15px] font-bold text-cream">
+                  <Check size={17} className="text-gold" aria-hidden />
+                  {selected
+                    ? `${selected.name} is connected`
+                    : "Connected"}
+                </p>
+                <p className="mt-1.5 text-[12.5px] leading-snug text-sand">
+                  {wizardDoneNote ??
+                    formNote ??
+                    "Verified live before saving. Run the test below any time to check it again."}
+                </p>
+              </div>
+
+              {selected?.id === "webhook" && webhookSecret && (
+                <div className="flex flex-col gap-3">
+                  <div>
+                    <p className="text-[12px] font-semibold text-cream">Webhook URL</p>
+                    <div className="mt-1 flex gap-2">
+                      <code className="min-w-0 flex-1 break-all rounded-[12px] border border-white/10 bg-canvas p-3 text-[12px] text-sand">
+                        {webhookSecret.url}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={() => void copyText(webhookSecret.url, "Webhook URL")}
+                        aria-label="Copy webhook URL"
+                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px] border border-white/10 text-sand hover:text-cream"
+                      >
+                        <Copy size={16} aria-hidden />
+                      </button>
+                    </div>
+                  </div>
+                  <div>
+                    <p className="text-[12px] font-semibold text-cream">
+                      Secret header: {webhookSecret.header}
+                    </p>
+                    <div className="mt-1 flex gap-2">
+                      <code className="min-w-0 flex-1 break-all rounded-[12px] border border-gold/30 bg-gold/8 p-3 text-[12px] text-cream">
+                        {webhookSecret.secret}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={() => void copyText(webhookSecret.secret, "Webhook secret")}
+                        aria-label="Copy webhook secret"
+                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px] border border-white/10 text-sand hover:text-cream"
+                      >
+                        <Copy size={16} aria-hidden />
+                      </button>
+                    </div>
+                    <p className="mt-1.5 text-[12px] text-sand">
+                      Copy the secret now — it is shown once and stored encrypted.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {selected && selected.enables.length > 0 && (
+                <div className="rounded-[16px] border border-white/8 bg-elevated p-4">
+                  <h4 className="font-display text-[14px] font-bold text-cream">
+                    Now Oretha can
+                  </h4>
+                  <ul className="mt-2 flex flex-col gap-1.5">
+                    {selected.enables.map((item) => (
+                      <li key={item} className="flex gap-2 text-[12.5px] leading-snug text-sand">
+                        <Check size={14} className="mt-0.5 shrink-0 text-gold" aria-hidden />
+                        {item}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {selected && selected.id !== "email" && (
+                <Button
+                  variant="ghost"
+                  size="md"
+                  onClick={() => void checkHealth()}
+                  loading={busy}
+                  className="min-h-11 w-full"
+                >
+                  <RefreshCw size={15} aria-hidden />
+                  {selected.id === "webhook"
+                    ? "Send a test ping"
+                    : "Run a live test"}
+                </Button>
+              )}
+              {formError && (
+                <p role="alert" className="rounded-[12px] border border-alert/30 bg-alert/10 px-3.5 py-3 text-[12.5px] leading-snug text-alert">
+                  {formError}
+                </p>
+              )}
+              {formNote && !wizardDoneNote && (
+                <p className="rounded-[12px] border border-complete/30 bg-complete/10 px-3.5 py-3 text-[12.5px] leading-snug text-cream">
+                  {formNote}
+                </p>
+              )}
+
+              <div className="grid grid-cols-1 gap-2.5 min-[600px]:grid-cols-2">
+                <Button
+                  variant="ghost"
+                  size="md"
+                  onClick={openWizard}
+                  className="min-h-11"
+                >
+                  Connect another
+                </Button>
+                <Button
+                  variant="gradient"
+                  size="md"
+                  onClick={closeWizard}
+                  className="min-h-11"
+                >
+                  Done
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
       </Sheet>
     </section>
   );
