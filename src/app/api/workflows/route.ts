@@ -2,10 +2,11 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
 import { normalizeRunStatus } from "@/lib/runStatus";
+import { assertCanCreateWorkflow } from "@/lib/billing";
+import { PlanLimitError } from "@/lib/plans";
 
 const ACTIONS = ["mail_triage", "connector_sync", "custom_prompt"] as const;
 const SCHEDULES = ["hourly", "daily", "weekly"] as const;
-const MAX_WORKFLOWS = 20;
 
 /* GET /api/workflows — the user's workflows + last run each. */
 export async function GET() {
@@ -66,12 +67,17 @@ export async function POST(req: Request) {
       { status: 400 },
     );
 
-  const count = await prisma.workflow.count({ where: { userId: user.id } });
-  if (count >= MAX_WORKFLOWS)
-    return NextResponse.json(
-      { error: `Workflow cap reached (${MAX_WORKFLOWS}). Delete one first.` },
-      { status: 400 },
-    );
+  try {
+    await assertCanCreateWorkflow(user.id);
+  } catch (err) {
+    if (err instanceof PlanLimitError) {
+      return NextResponse.json(
+        { error: err.code, message: err.message, plan: err.plan, limit: err.limit },
+        { status: 403 },
+      );
+    }
+    throw err;
+  }
 
   const workflow = await prisma.workflow.create({
     data: { userId: user.id, name, action, prompt, schedule },

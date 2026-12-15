@@ -7,9 +7,12 @@ export interface ProviderConfig {
   apiKey: string;
   baseUrl: string;
   model: string;
-  /** "free" when this entry is the configured free-tier safety net
-   * (LLM_FREE_* env) — surfaced honestly in Settings/health. */
-  tier?: "free";
+  /** Billing/routing tier. Free-pool entries are quota-metered. */
+  tier?: "free" | "paid" | "byok";
+  /** Where the key came from: user BYOK, server paid chain, free pool. */
+  source?: "byok" | "server" | "free-pool";
+  /** Conservative daily request cap for free-pool entries. */
+  dailyRequestCap?: number;
 }
 
 /* ── Known providers: default base URLs + models ───────────────────── */
@@ -24,20 +27,10 @@ export const PROVIDER_DEFAULTS: Record<
     baseUrl: "https://api.anthropic.com",
     model: "claude-3-5-haiku-latest",
   },
-  /* Groq free tier (checked Dec 12, 2026): Llama models left the
-   * free/Developer tiers Aug 16, 2026 — free chat is now GPT-OSS
-   * 120B/20B and Qwen3.8-27B at 30 req/min, 1,000 req/day,
-   * 200k tokens/day (a cut to 10/min + 100/day was announced for
-   * Dec 14, 2026 — verify in console.groq.com/settings/limits).
-   * llama-3.3-70b-versatile as a default now fails for free keys. */
   groq: {
     baseUrl: "https://api.groq.com/openai/v1",
     model: "openai/gpt-oss-120b",
   },
-  /* OpenRouter :free variants: 20 req/min, 50 req/day (1,000/day
-   * after buying $10 of credits ever). The openrouter/free router
-   * picks a currently-available free model, so it survives the
-   * free catalog churn better than pinning one :free id. */
   openrouter: {
     baseUrl: "https://openrouter.ai/api/v1",
     model: "openrouter/free",
@@ -88,7 +81,6 @@ export function configFor(
     model: model || d.model,
   };
 }
-
 /* ── Free-tier safety net (LLM_FREE_* env) ───────────────────────────
  * One genuinely-free provider appended to the END of the failover
  * chain, so basic chat answers even when the paid primary is down

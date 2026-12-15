@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { lastServedInfo, llmChainInfo } from "@/lib/llm";
+import { llmChainInfo } from "@/lib/llm";
 import { getSessionUser } from "@/lib/auth";
 import { getUserLlmSettings } from "@/lib/userLlm";
 import { probeProviderBilling, type ProbeStatus } from "@/lib/providerHealth";
@@ -16,8 +16,6 @@ export interface ProviderHealthRow {
   model: string | null;
   source: "user" | "server" | "none";
   probe: ProbeStatus | null;
-  /** "free" when this row is the LLM_FREE_* safety net. */
-  tier: "free" | null;
 }
 
 /* GET /api/llm-status — lets the UI adapt when no provider key is set.
@@ -49,7 +47,8 @@ export async function GET(req: Request) {
   // user's BYOK key (it answers first, so it wins when both exist).
   const chainProviders = new Map<string, string>();
   if (info.primary) chainProviders.set(info.primary.provider, info.primary.model);
-  for (const f of info.fallbacks) chainProviders.set(f.provider, f.model);  const userProvider = usingUserKey ? (userSettings?.provider ?? null) : null;
+  for (const f of info.fallbacks) chainProviders.set(f.provider, f.model);
+  const userProvider = usingUserKey ? (userSettings?.provider ?? null) : null;
   const probeByKey = new Map<string, ProbeStatus>();
   for (const b of billing ?? []) probeByKey.set(`${b.source}:${b.provider}`, b.status);
   const providers: ProviderHealthRow[] = Object.keys(PROVIDER_DEFAULTS).map((p) => {
@@ -63,7 +62,6 @@ export async function GET(req: Request) {
           : (chainProviders.get(p) ?? PROVIDER_DEFAULTS[p].model),
       source,
       probe: probe ? (probeByKey.get(`${source}:${p}`) ?? null) : null,
-      tier: info.free?.provider === p && source === "server" ? "free" : null,
     };
   });
   // A stored provider from before its removal (e.g. retired
@@ -75,7 +73,6 @@ export async function GET(req: Request) {
       model: userSettings?.model ?? null,
       source: "user",
       probe: probe ? (probeByKey.get(`user:${userProvider}`) ?? null) : null,
-      tier: null,
     });
   }
 
@@ -89,13 +86,10 @@ export async function GET(req: Request) {
       ? (userSettings?.model ?? null)
       : (info.primary?.model ?? process.env.LLM_MODEL ?? null),
     fallbacks: info.fallbacks,
-    // Free-tier safety net (LLM_FREE_*): basic chat keeps answering
-    // when the paid primary is down on billing. Rate-limited by the
-    // provider — see docs/free-chat-models.md.
-    free: info.free,
-    // Which provider actually served the last successful call on
-    // this instance (diagnostic hint, not a billing record).
-    lastServed: lastServedInfo(),
+    // Stitched free pool: configured providers + caps (no keys), and
+    // which provider/tier served the most recent call.
+    freePool: info.freePool,
+    lastServed: info.lastServed,
     source: usingUserKey ? "user" : info.configured ? "server" : "none",
     // Tinker Local (self-hosted Docker): lets Settings show the
     // local-mode card. Disabled/false on cloud deployments.

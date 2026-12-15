@@ -9,6 +9,16 @@ import {
 } from "@/lib/llm";
 import { PROVIDER_DEFAULTS } from "@/lib/llmTypes";
 import { HUMAN_ERROR_MESSAGE, ProviderError } from "@/lib/providerErrors";
+import {
+  completeChatUsage,
+  getEntitlement,
+  releaseChatUsage,
+  reserveChatUsage,
+  type ChatReservation,
+} from "@/lib/billing";
+import { PlanLimitError } from "@/lib/plans";
+import { FreeTierBusyError } from "@/lib/freePool";
+import { getUserLlmSettings } from "@/lib/userLlm";
 
 /* POST /api/model/chat — the ONE OpenAI-compatible model interface
  * (RDP model layer). Every caller in the app goes through this route
@@ -65,6 +75,9 @@ function errorStatus(err: unknown): { status: number; body: Record<string, strin
       },
     };
   }
+  if (err instanceof FreeTierBusyError) {
+    return { status: 429, body: { error: err.code, message: err.message } };
+  }
   if (err instanceof ProviderError && err.code === "not_configured") {
     return { status: 503, body: { error: "llm_not_configured" } };
   }
@@ -96,14 +109,43 @@ export async function POST(req: Request) {
   if (provider && !(provider in PROVIDER_DEFAULTS))
     return NextResponse.json({ error: "unknown_provider" }, { status: 400 });
 
+  // Plan gate + daily metering (BYOK unmetered).
+  const entitlement = await getEntitlement(user.id);
+  const llmSettings = await getUserLlmSettings(user.id).catch(() => null);
+  let reservation: ChatReservation;
+  try {
+    reservation = await reserveChatUsage(user.id, {
+      hasByok: Boolean(llmSettings?.hasKey),
+    });
+  } catch (err) {
+    if (err instanceof PlanLimitError) {
+      return NextResponse.json(
+        { error: err.code, message: err.message, plan: err.plan, limit: err.limit },
+        { status: 429 },
+      );
+    }
+    throw err;
+  }
+
   // Resolve up front: surfaces provider_unavailable as a clean 400
   // before any streaming starts, and names the model that will serve.
   let serving: { provider: string; model: string };
   try {
-    const cfg = await resolveModelConfig(user.id, { provider, model });
-    if (!cfg) return NextResponse.json({ error: "llm_not_configured" }, { status: 503 });
+    const cfg = await resolveModelConfig(user.id, { provider, model }, entitlement.plan);
+    if (!cfg) {
+      await releaseChatUsage(user.id, reservation);
+      if (entitlement.plan === "free") {
+        const busy = new FreeTierBusyError();
+        return NextResponse.json(
+          { error: busy.code, message: busy.message },
+          { status: 429 },
+        );
+      }
+      return NextResponse.json({ error: "llm_not_configured" }, { status: 503 });
+    }
     serving = { provider: cfg.provider, model: cfg.model };
   } catch (err) {
+    await releaseChatUsage(user.id, reservation);
     const { status, body: errBody } = errorStatus(err);
     return NextResponse.json(errBody, { status });
   }
@@ -117,7 +159,9 @@ export async function POST(req: Request) {
         userId: user.id,
         provider,
         model,
+        plan: entitlement.plan,
       });
+      await completeChatUsage(user.id, reservation);
       return NextResponse.json({
         id: completionId,
         object: "chat.completion",
@@ -133,6 +177,7 @@ export async function POST(req: Request) {
         usage: null,
       });
     } catch (err) {
+      await releaseChatUsage(user.id, reservation);
       console.error("[model/chat] completion failed:", err);
       const { status, body: errBody } = errorStatus(err);
       return NextResponse.json(errBody, { status });
@@ -146,12 +191,15 @@ export async function POST(req: Request) {
         controller.enqueue(
           encoder.encode(`data: ${JSON.stringify(payload)}\n\n`),
         );
+      let streamed = false;
       try {
         for await (const ev of streamChatWithTools(messages, undefined, {
           userId: user.id,
           provider,
           model,
+          plan: entitlement.plan,
         })) {
+          streamed = true;
           if (ev.type !== "text") continue; // no tools on this route
           send({
             id: completionId,
@@ -171,11 +219,21 @@ export async function POST(req: Request) {
           choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
         });
         controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+        await completeChatUsage(user.id, reservation);
       } catch (err) {
+        if (!streamed) await releaseChatUsage(user.id, reservation);
         console.error("[model/chat] stream failed:", err);
         // Provider detail stays server-side; the client gets the one
         // human message, as an SSE error frame, then the stream ends.
-        send({ error: { message: HUMAN_ERROR_MESSAGE, type: "provider_error" } });
+        send({
+          error: {
+            message:
+              err instanceof FreeTierBusyError
+                ? err.message
+                : HUMAN_ERROR_MESSAGE,
+            type: "provider_error",
+          },
+        });
       } finally {
         controller.close();
       }
