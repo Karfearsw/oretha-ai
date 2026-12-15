@@ -1,16 +1,49 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
-import { decryptSecret } from "@/lib/agentmail";
 import {
   CONNECTOR_CATALOG,
-  validateConnector,
-  saveConnectorToken,
+  connectorEntry,
+  createInboundWebhook,
   deleteConnector,
+  getConnectorCredential,
+  markConnectorHealth,
+  saveConnectorToken,
+  validateConnector,
+  type ConnectorFields,
   type ConnectorKind,
 } from "@/lib/connectors";
+import { isGoogleService } from "@/lib/connectorCatalog";
+import {
+  checkGoogleHealth,
+  disconnectGoogle,
+  googleConfigured,
+  googleServicesForScopes,
+} from "@/lib/googleConnector";
 
-/* GET /api/connectors — catalog with the user's real connection state. */
+function parseJson(value: string | null | undefined): Record<string, unknown> {
+  try {
+    const parsed = JSON.parse(value || "{}") as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function parseScopes(value: string | null | undefined): string[] {
+  try {
+    const parsed = JSON.parse(value || "[]") as unknown;
+    return Array.isArray(parsed)
+      ? parsed.filter((scope): scope is string => typeof scope === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/* GET /api/connectors — catalog profiles with real per-user state. */
 export async function GET() {
   const session = await getSessionUser();
   if (!session)
@@ -20,35 +53,84 @@ export async function GET() {
     prisma.connector.findMany({ where: { userId: session.id } }),
     prisma.mailbox.findFirst({ where: { userId: session.id } }),
   ]);
+  const byKind = new Map(rows.map((row) => [row.kind, row]));
+  const googleRow = byKind.get("google");
+  const googleScopes = parseScopes(googleRow?.scopes);
+  const googleServices = googleServicesForScopes(googleScopes);
+  const googleReady = googleConfigured();
 
-  const byKind = new Map(rows.map((r) => [r.kind, r]));
-
-  const connectors = CONNECTOR_CATALOG.map((c) => {
-    if (c.id === "email") {
+  const connectors = CONNECTOR_CATALOG.map((entry) => {
+    if (entry.id === "email") {
       return {
-        ...c,
+        ...entry,
+        availability: "available" as const,
+        status: mailbox ? "connected" : "available",
         connected: Boolean(mailbox),
         meta: mailbox ? { address: mailbox.address } : null,
+        accountLabel: mailbox?.address ?? null,
+        grantedScopes: [],
+        services: [],
         lastSyncAt: mailbox?.lastSyncAt?.toISOString() ?? null,
         lastSyncInfo: mailbox ? "mailroom" : null,
-        helpHref: mailbox ? "/office/inbox" : "/office/inbox",
+        lastHealthAt: null,
+        lastHealthInfo: null,
+        helpHref: "/office/inbox",
       };
     }
-    const row = byKind.get(c.id);
+
+    if (entry.id === "google" || entry.googleService) {
+      const serviceConnected = entry.googleService
+        ? googleServices.includes(entry.googleService)
+        : Boolean(googleRow);
+      const availability = googleReady ? "available" : "setup_needed";
+      return {
+        ...entry,
+        availability,
+        status: serviceConnected
+          ? googleRow?.status === "needs_attention"
+            ? "needs_attention"
+            : "connected"
+          : availability,
+        connected: serviceConnected,
+        meta: googleRow ? parseJson(googleRow.meta) : null,
+        accountLabel: googleRow?.accountLabel ?? null,
+        grantedScopes: googleScopes,
+        services: googleServices,
+        lastSyncAt: googleRow?.lastSyncAt?.toISOString() ?? null,
+        lastSyncInfo: googleRow?.lastSyncInfo ?? null,
+        lastHealthAt: googleRow?.lastHealthAt?.toISOString() ?? null,
+        lastHealthInfo: googleRow?.lastHealthInfo ?? null,
+        setupNeeded: !googleReady,
+      };
+    }
+
+    const row = byKind.get(entry.id);
     return {
-      ...c,
+      ...entry,
+      status: row
+        ? row.status === "needs_attention"
+          ? "needs_attention"
+          : "connected"
+        : entry.availability,
       connected: Boolean(row),
-      meta: row ? (JSON.parse(row.meta || "{}") as Record<string, unknown>) : null,
+      meta: row ? parseJson(row.meta) : null,
+      accountLabel: row?.accountLabel ?? null,
+      grantedScopes: parseScopes(row?.scopes),
+      services: [],
       lastSyncAt: row?.lastSyncAt?.toISOString() ?? null,
       lastSyncInfo: row?.lastSyncInfo ?? null,
+      lastHealthAt: row?.lastHealthAt?.toISOString() ?? null,
+      lastHealthInfo: row?.lastHealthInfo ?? null,
+      setupNeeded: false,
     };
   });
 
-  return NextResponse.json({ connectors });
+  return NextResponse.json({ connectors, googleConfigured: googleReady });
 }
 
-/* PUT /api/connectors — validate a pasted key live, then store encrypted.
- * Body: { kind, apiKey } */
+/* PUT /api/connectors — validate credentials live, then store encrypted.
+ * Body: { kind, apiKey?, fields? }. Inbound webhook takes no fields and
+ * returns its generated secret exactly once. */
 export async function PUT(req: Request) {
   const session = await getSessionUser();
   if (!session)
@@ -57,70 +139,170 @@ export async function PUT(req: Request) {
   const body = (await req.json().catch(() => null)) as {
     kind?: string;
     apiKey?: string;
+    fields?: ConnectorFields;
   } | null;
-  const kind = body?.kind as ConnectorKind;
-  const apiKey = body?.apiKey?.trim();
+  const kind = body?.kind as ConnectorKind | undefined;
+  const entry = kind ? connectorEntry(kind) : undefined;
+  if (!kind || !entry)
+    return NextResponse.json({ error: "unknown_connector" }, { status: 400 });
 
-  if (!kind || !apiKey || apiKey.length < 8 || apiKey.length > 400)
-    return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  if (kind === "webhook") {
+    const created = await createInboundWebhook(session.id);
+    return NextResponse.json({
+      ok: true,
+      webhook: {
+        id: created.id,
+        secret: created.secret,
+        path: created.path,
+        url: new URL(created.path, new URL(req.url).origin).toString(),
+        header: "x-oretha-webhook-secret",
+      },
+    });
+  }
 
-  const entry = CONNECTOR_CATALOG.find((c) => c.id === kind);
-  if (!entry?.keyConnectable)
-    return NextResponse.json({ error: "not_key_connectable" }, { status: 400 });
+  if (!entry.keyConnectable || entry.availability !== "available") {
+    return NextResponse.json(
+      {
+        ok: false,
+        error:
+          entry.availability === "coming_soon"
+            ? "This connector is coming soon — it cannot be connected yet."
+            : "This connector needs setup before it can be connected.",
+      },
+      { status: 400 },
+    );
+  }
 
-  const verdict = await validateConnector(kind, apiKey);
+  const fields: ConnectorFields = { ...(body?.fields ?? {}) };
+  if (body?.apiKey?.trim() && !fields.apiKey) fields.apiKey = body.apiKey.trim();
+  for (const field of entry.fields ?? []) {
+    const value = fields[field.name]?.trim() ?? "";
+    if (field.required && !value) {
+      return NextResponse.json(
+        { ok: false, error: `Enter ${field.label.toLowerCase()} to continue.` },
+        { status: 400 },
+      );
+    }
+    if (value.length > 2000) {
+      return NextResponse.json(
+        { ok: false, error: `${field.label} is too long — check what you pasted.` },
+        { status: 400 },
+      );
+    }
+    fields[field.name] = value;
+  }
+  const credential =
+    Object.keys(fields).length === 1 && fields.apiKey
+      ? fields.apiKey
+      : JSON.stringify(fields);
+  if (credential.length < 8 || credential.length > 8000) {
+    return NextResponse.json(
+      { ok: false, error: "Those credentials do not look complete — check them and try again." },
+      { status: 400 },
+    );
+  }
+
+  const verdict = await validateConnector(kind, credential, fields);
   if (!verdict.ok)
     return NextResponse.json({ ok: false, error: verdict.error }, { status: 400 });
 
-  await saveConnectorToken(session.id, kind, apiKey, verdict.meta);
+  await saveConnectorToken(session.id, kind, credential, verdict.meta, {
+    authType: entry.authType,
+    accountLabel:
+      typeof verdict.meta.name === "string" ? verdict.meta.name : null,
+  });
   return NextResponse.json({ ok: true, meta: verdict.meta });
 }
 
-/* POST /api/connectors — re-verify a stored key live (Slice 3 health check).
- * Body: { kind } — decrypts the stored key server-side, re-runs the same
- * live validator used at connect time, and reports ok/error. The key is
- * never returned, and nothing is written — this is a read-only check.
- * Only for key-connectable connectors with a stored key. */
+/* POST /api/connectors — live health check / test ping. Body: { kind }. */
 export async function POST(req: Request) {
   const session = await getSessionUser();
   if (!session)
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  const body = (await req.json().catch(() => null)) as {
-    kind?: string;
-  } | null;
-  const kind = body?.kind as ConnectorKind;
-  const entry = CONNECTOR_CATALOG.find((c) => c.id === kind);
-  if (!entry?.keyConnectable)
-    return NextResponse.json({ error: "not_key_connectable" }, { status: 400 });
+  const body = (await req.json().catch(() => null)) as { kind?: string } | null;
+  const kind = body?.kind as ConnectorKind | undefined;
+  const entry = kind ? connectorEntry(kind) : undefined;
+  if (!kind || !entry)
+    return NextResponse.json({ error: "unknown_connector" }, { status: 400 });
 
-  const row = await prisma.connector.findUnique({
-    where: { userId_kind: { userId: session.id, kind } },
-  });
-  if (!row) return NextResponse.json({ error: "not_connected" }, { status: 404 });
+  if (kind === "google" || isGoogleService(kind)) {
+    const health = await checkGoogleHealth(session.id);
+    return NextResponse.json({
+      ok: health.ok,
+      services: health.services,
+      checks: health.checks,
+      ...(health.error ? { error: health.error } : {}),
+    });
+  }
 
-  const apiKey = decryptSecret({
-    apiKeyCipher: row.tokenCipher,
-    iv: row.iv,
-    authTag: row.authTag,
-  });
-  const verdict = await validateConnector(kind, apiKey);
+  if (kind === "email") {
+    const mailbox = await prisma.mailbox.findFirst({
+      where: { userId: session.id },
+      select: { address: true },
+    });
+    return NextResponse.json({
+      ok: Boolean(mailbox),
+      ...(mailbox ? {} : { error: "AgentMail is not set up yet." }),
+    });
+  }
+
+  const stored = await getConnectorCredential(session.id, kind);
+  if (!stored)
+    return NextResponse.json({ error: "not_connected" }, { status: 404 });
+
+  if (kind === "webhook") {
+    const origin = new URL(req.url).origin;
+    const res = await fetch(`${origin}/api/connectors/webhook/${stored.row.id}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-oretha-webhook-secret": stored.credential,
+      },
+      body: JSON.stringify({ event: "connector.test", source: "oretha" }),
+      signal: AbortSignal.timeout(12_000),
+    }).catch(() => null);
+    const ok = Boolean(res?.ok);
+    await markConnectorHealth(
+      stored.row.id,
+      ok,
+      ok ? "Test ping received" : "Test ping failed",
+    );
+    return NextResponse.json({
+      ok,
+      ...(ok ? {} : { error: "The webhook test ping failed — create a new webhook secret and try again." }),
+    });
+  }
+
+  if (!entry.keyConnectable)
+    return NextResponse.json({ error: "health_not_supported" }, { status: 400 });
+
+  const verdict = await validateConnector(kind, stored.credential);
+  await markConnectorHealth(
+    stored.row.id,
+    verdict.ok,
+    verdict.ok ? "Verified live" : verdict.error,
+  );
   if (!verdict.ok)
     return NextResponse.json({ ok: false, error: verdict.error });
   return NextResponse.json({ ok: true, meta: verdict.meta });
 }
 
-/* DELETE /api/connectors — disconnect.
- * DELETE /api/connectors?kind=github */
+/* DELETE /api/connectors?kind=github — disconnect after UI confirmation.
+ * Google services disconnect the whole Google grant and revoke tokens. */
 export async function DELETE(req: Request) {
   const session = await getSessionUser();
   if (!session)
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
   const kind = new URL(req.url).searchParams.get("kind") as ConnectorKind | null;
-  if (!kind || kind === "email")
+  if (!kind || kind === "email" || !connectorEntry(kind))
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
 
+  if (kind === "google" || isGoogleService(kind)) {
+    const result = await disconnectGoogle(session.id);
+    return NextResponse.json({ ok: true, revoked: result.revoked });
+  }
   await deleteConnector(session.id, kind);
   return NextResponse.json({ ok: true });
 }

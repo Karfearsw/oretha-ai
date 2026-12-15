@@ -42,6 +42,7 @@ model User {
   tasks      Task[]
   workflows  Workflow[]
   connectors Connector[]
+  connectorOAuthStates ConnectorOAuthState[]
   passkeys   PasskeyCredential[]
   passkeyChallenges PasskeyChallenge[]
   museDashboardProfile MuseDashboardProfile?
@@ -196,20 +197,50 @@ model WorkflowRun {
  * BYOK-LLM keys). One row per user per service kind. */
 
 model Connector {
-  id           String    @id @default(cuid())
-  userId       String
-  kind         String
-  tokenCipher  String
-  iv           String
-  authTag      String
-  meta         String    @default("{}")
-  lastSyncAt   DateTime?
-  lastSyncInfo String?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
-  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id             String    @id @default(cuid())
+  userId         String
+  kind           String
+  authType       String    @default("api_key")
+  status         String    @default("connected")
+  tokenCipher    String
+  iv             String
+  authTag        String
+  meta           String    @default("{}")
+  scopes         String    @default("[]")
+  accountId      String?
+  accountLabel   String?
+  expiresAt      DateTime?
+  lastHealthAt   DateTime?
+  lastHealthInfo String?
+  lastSyncAt     DateTime?
+  lastSyncInfo   String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, kind])
+  @@index([userId, status])
+}
+
+/* Short-lived OAuth state for connector consent flows. The browser only
+ * receives a random state value; its SHA-256 hash is the row id. The PKCE
+ * verifier is encrypted with the same AES-256-GCM scheme as connector
+ * credentials and the row is deleted on first callback presentation. */
+model ConnectorOAuthState {
+  id                 String   @id
+  userId             String
+  provider           String
+  services           String   @default("[]")
+  requestedScopes    String   @default("[]")
+  codeVerifierCipher String
+  iv                 String
+  authTag            String
+  expiresAt          DateTime
+  createdAt          DateTime @default(now())
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, provider, expiresAt])
+  @@index([expiresAt])
 }
 
 /* ── Operator alert cooldown (Epic 0 / R0.4) ─────────────────────────

@@ -11,7 +11,6 @@ import {
   Users,
   Crown,
   ChevronRight,
-  Plug,
   Check,
   LogOut,
   KeyRound,
@@ -20,8 +19,6 @@ import {
   Moon,
   Sun,
   Zap,
-  X,
-  ExternalLink,
   HardDrive,
 } from "lucide-react";
 import { Sheet } from "@/components/ui/Sheet";
@@ -40,6 +37,7 @@ import { useSessionUser } from "@/components/layout/AppShell";
 import Link from "next/link";
 import { generateAgentFiles } from "@/lib/agentFiles";
 import { PasskeySettings } from "@/components/passkeys/PasskeySettings";
+import { ConnectorsSection } from "@/components/connectors/ConnectorsSection";
 
 const FILE_META: Record<string, { icon: typeof FileText; desc: string }> = {
   "IDENTITY.md": { icon: Fingerprint, desc: "Who she is" },
@@ -112,27 +110,6 @@ export default function ProfilePage() {
   }
   const [billing, setBilling] = useState<BillingSummary | null>(null);
 
-  // Connectors
-  interface ConnectorRow {
-    id: string;
-    name: string;
-    desc: string;
-    keyConnectable: boolean;
-    oauthOnly: boolean;
-    connected: boolean;
-    meta: Record<string, unknown> | null;
-    lastSyncAt: string | null;
-    lastSyncInfo: string | null;
-    keyHint?: string;
-    keyUrl?: string;
-  }
-  const [connectors, setConnectors] = useState<ConnectorRow[]>([]);
-  const [connOpen, setConnOpen] = useState(false);
-  const [connKind, setConnKind] = useState<string>("github");
-  const [connKey, setConnKey] = useState("");
-  const [connBusy, setConnBusy] = useState(false);
-  const [connError, setConnError] = useState<string | null>(null);
-
   // Slice 3 — provider + connector health display.
   interface ProviderHealthRow {
     provider: string;
@@ -161,10 +138,6 @@ export default function ProfilePage() {
   } | null>(null);
   const [healthChecking, setHealthChecking] = useState(false);
   const [healthCheckedAt, setHealthCheckedAt] = useState<string | null>(null);
-  // Per-connector re-verify state (Slice 3): checking / checked-OK / error text.
-  const [connChecking, setConnChecking] = useState<Record<string, boolean>>({});
-  const [connCheckedOk, setConnCheckedOk] = useState<Record<string, boolean>>({});
-  const [connCheckError, setConnCheckError] = useState<Record<string, string>>({});
 
   function probeChip(probe: string | null) {
     switch (probe) {
@@ -221,12 +194,6 @@ export default function ProfilePage() {
       .then((d) => {
         if (d?.settings) setLlm(d.settings);
         if (d?.providers) setProviders(d.providers);
-      })
-      .catch(() => {});
-    fetch("/api/connectors")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (Array.isArray(d?.connectors)) setConnectors(d.connectors);
       })
       .catch(() => {});
     fetch("/api/llm-status")
@@ -313,38 +280,6 @@ export default function ProfilePage() {
     }
   }
 
-  async function connectConnector() {
-    if (connBusy) return;
-    setConnBusy(true);
-    setConnError(null);
-    try {
-      const r = await fetch("/api/connectors", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind: connKind, apiKey: connKey.trim() }),
-      });
-      const d = await r.json().catch(() => null);
-      if (!r.ok) {
-        setConnError(
-          d?.error === "not_key_connectable"
-            ? "This connector doesn't take a key."
-            : (d?.error ?? "Validation failed — check the key."),
-        );
-        return;
-      }
-      // Connected — sync right away so work lands on the board.
-      await fetch("/api/connectors/sync", { method: "POST" }).catch(() => {});
-      clearConnVerify(connKind);
-      const fresh = await fetch("/api/connectors").then((x) => x.json()).catch(() => null);
-      if (Array.isArray(fresh?.connectors)) setConnectors(fresh.connectors);
-      setConnOpen(false);
-      setKeyNote("Connected — syncing work to the task board.");
-      setTimeout(() => setKeyNote(null), 5000);
-    } finally {
-      setConnBusy(false);
-    }
-  }
-
   // Slice 3: live provider health — explicit check, not on every visit
   // (the probe calls each configured provider; probing is explicit
   // everywhere else in the app too). No completions are spent.
@@ -365,60 +300,6 @@ export default function ProfilePage() {
     } finally {
       setHealthChecking(false);
     }
-  }
-
-  // Slice 3: re-verify one stored connector key live, server-side.
-  async function verifyConnector(kind: string) {
-    setConnChecking((v) => ({ ...v, [kind]: true }));
-    setConnCheckError((v) => {
-      const n = { ...v };
-      delete n[kind];
-      return n;
-    });
-    setConnCheckedOk((v) => {
-      const n = { ...v };
-      delete n[kind];
-      return n;
-    });
-    try {
-      const d = await fetch("/api/connectors", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind }),
-      })
-        .then((r) => r.json().catch(() => null))
-        .catch(() => null);
-      if (d?.ok) {
-        setConnCheckedOk((v) => ({ ...v, [kind]: true }));
-      } else {
-        setConnCheckError((v) => ({
-          ...v,
-          [kind]: d?.error ?? "Check failed — try again.",
-        }));
-      }
-    } finally {
-      setConnChecking((v) => ({ ...v, [kind]: false }));
-    }
-  }
-
-  function clearConnVerify(kind: string) {
-    setConnCheckedOk((v) => {
-      const n = { ...v };
-      delete n[kind];
-      return n;
-    });
-    setConnCheckError((v) => {
-      const n = { ...v };
-      delete n[kind];
-      return n;
-    });
-  }
-
-  async function disconnectConnector(kind: string) {
-    await fetch(`/api/connectors?kind=${kind}`, { method: "DELETE" });
-    clearConnVerify(kind);
-    const fresh = await fetch("/api/connectors").then((x) => x.json()).catch(() => null);
-    if (Array.isArray(fresh?.connectors)) setConnectors(fresh.connectors);
   }
 
   async function upgrade(toPlan: "free" | "pro") {
@@ -859,115 +740,7 @@ export default function ProfilePage() {
         )}
       </section>
 
-      <section aria-label="Connectors" className="flex flex-col gap-2.5">
-        <h2 className="flex items-center gap-2 font-display text-[16px] font-bold text-cream">
-          <Plug size={16} className="text-gold" /> Connectors
-        </h2>
-        {connectors.map((c) => (
-          <div
-            key={c.id}
-            className="flex items-center gap-3 rounded-[16px] border border-white/8 bg-elevated p-3.5"
-          >
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/6 font-display text-[14px] font-bold text-cream">
-              {c.name.charAt(0)}
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="text-[14px] font-semibold text-cream">{c.name}</p>
-              <p className="truncate text-[12px] text-clay">
-                {c.connected && c.id === "email" && c.meta?.address
-                  ? String(c.meta.address)
-                  : c.connected && c.meta?.login
-                    ? `@${String(c.meta.login)}`
-                    : c.connected && c.meta?.name
-                      ? String(c.meta.name)
-                      : c.desc}
-              </p>
-              {c.connected && c.lastSyncInfo && c.lastSyncInfo !== "mailroom" && (
-                <p className="truncate text-[11px] text-clay/70">
-                  Last sync: {c.lastSyncInfo}
-                </p>
-              )}
-              {c.oauthOnly && !c.connected && (
-                <p className="text-[11px] leading-snug text-clay/70">
-                  Needs an Oretha OAuth app — not available yet
-                </p>
-              )}
-              {connCheckError[c.id] && (
-                <p className="text-[11px] leading-snug text-alert">
-                  {connCheckError[c.id]}
-                </p>
-              )}
-            </div>
-            {c.connected ? (
-              c.id === "email" ? (
-                <Link
-                  href="/office/inbox"
-                  className="shrink-0 rounded-full border border-white/10 px-3 py-1.5 text-[12px] font-semibold text-sand"
-                >
-                  Open
-                </Link>
-              ) : (
-                <div className="flex shrink-0 items-center gap-1.5">
-                  {connCheckedOk[c.id] ? (
-                    <Chip tone="complete">
-                      <Check size={11} /> Checked OK
-                    </Chip>
-                  ) : connCheckError[c.id] ? (
-                    <Chip tone="alert">Check failed</Chip>
-                  ) : (
-                    <Chip tone="complete">
-                      <Check size={11} /> Connected
-                    </Chip>
-                  )}
-                  {c.keyConnectable && (
-                    <button
-                      onClick={() => verifyConnector(c.id)}
-                      disabled={connChecking[c.id]}
-                      className="rounded-full border border-white/10 px-2.5 py-1 text-[11.5px] font-semibold text-sand transition hover:text-cream disabled:opacity-50"
-                    >
-                      {connChecking[c.id] ? "Checking…" : "Check"}
-                    </button>
-                  )}
-                  <button
-                    aria-label={`Disconnect ${c.name}`}
-                    onClick={() => disconnectConnector(c.id)}
-                    className="flex h-7 w-7 items-center justify-center rounded-full text-clay transition hover:text-alert"
-                  >
-                    <X size={14} />
-                  </button>
-                </div>
-              )
-            ) : c.oauthOnly ? (
-              <Chip tone="neutral" className="shrink-0">
-                Unavailable
-              </Chip>
-            ) : c.id === "email" ? (
-              <Link
-                href="/office/inbox"
-                className="shrink-0 rounded-full border border-gold/40 bg-gold/10 px-3 py-1.5 text-[12px] font-semibold text-gold"
-              >
-                Set up
-              </Link>
-            ) : (
-              <div className="flex shrink-0 flex-col items-end gap-1.5">
-                <Chip tone="neutral">Not connected</Chip>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    setConnKind(c.id);
-                    setConnKey("");
-                    setConnError(null);
-                    setConnOpen(true);
-                  }}
-                >
-                  Connect
-                </Button>
-              </div>
-            )}
-          </div>
-        ))}
-      </section>
+      <ConnectorsSection />
 
       <button
         onClick={signOut}
@@ -1098,56 +871,6 @@ export default function ProfilePage() {
               >
                 Remove
               </Button>
-            )}
-          </div>
-        </div>
-      </Sheet>
-
-      {/* Connector connect sheet */}
-      <Sheet open={connOpen} onClose={() => setConnOpen(false)} title={`Connect ${connectors.find(c => c.id === connKind)?.name ?? ""}`}>
-        <div className="flex flex-col gap-3.5 pb-4">
-          <p className="text-[12.5px] leading-snug text-sand">
-            Paste a {connectors.find(c => c.id === connKind)?.keyHint ?? "API key"}. We
-            verify it live, store it encrypted (AES-256-GCM), and pull your
-            assigned work onto the task board.
-          </p>
-
-          <input
-            type="password"
-            autoComplete="off"
-            value={connKey}
-            onChange={(e) => setConnKey(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && connectConnector()}
-            placeholder="Paste your key"
-            className="w-full rounded-[14px] border border-white/10 bg-canvas p-3.5 font-mono text-[14px] text-cream outline-none placeholder:text-clay"
-          />
-
-          {connError && (
-            <p className="rounded-[12px] border border-alert/30 bg-alert/10 px-3 py-2 text-[12px] leading-snug text-alert">
-              {connError}
-            </p>
-          )}
-
-          <div className="flex gap-2">
-            <Button
-              variant="gradient"
-              size="md"
-              onClick={connectConnector}
-              loading={connBusy}
-              disabled={connBusy || connKey.trim().length < 8}
-            >
-              {connBusy ? <Loader2 size={16} className="animate-spin" /> : <Plug size={16} />}
-              Verify & connect
-            </Button>
-            {connectors.find((c) => c.id === connKind)?.keyUrl && (
-              <a
-                href={connectors.find((c) => c.id === connKind)?.keyUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="flex items-center gap-1.5 rounded-full border border-white/10 px-4 py-2.5 text-[13px] font-semibold text-sand"
-              >
-                Get key <ExternalLink size={13} />
-              </a>
             )}
           </div>
         </div>
