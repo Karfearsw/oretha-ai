@@ -15,8 +15,11 @@ import http from "node:http";
 const PORT = process.env.MOCK_LLM_PORT ?? 4000;
 
 /* Chaos mode: MOCK_LLM_CHAOS=50 makes ~50% of requests fail with 503
- * so the app's provider-failover logic can be tested end to end. */
+ * so the app's provider-failover logic can be tested end to end.
+ * MOCK_LLM_CHAOS_STATUS=402 simulates a billing failure instead
+ * (error code billing_not_configured, like the real provider). */
 const CHAOS = Number(process.env.MOCK_LLM_CHAOS ?? 0);
+const CHAOS_STATUS = Number(process.env.MOCK_LLM_CHAOS_STATUS ?? 503);
 
 function sseChunks(res, text) {
   res.writeHead(200, {
@@ -80,8 +83,16 @@ const server = http.createServer((req, res) => {
     } catch {}
 
     if (CHAOS > 0 && Math.random() * 100 < CHAOS) {
-      res.writeHead(503, { "content-type": "application/json" });
-      res.end(JSON.stringify({ error: { message: "mock chaos: provider down" } }));
+      res.writeHead(CHAOS_STATUS, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          error: {
+            message: "mock chaos: provider down",
+            code:
+              CHAOS_STATUS === 402 ? "billing_not_configured" : "mock_chaos",
+          },
+        }),
+      );
       return;
     }
 

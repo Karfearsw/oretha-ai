@@ -2,6 +2,7 @@ import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
+import { isTinkerMode } from "@/lib/tinker";
 
 const COOKIE_NAME = "oretha_session";
 const secret = new TextEncoder().encode(
@@ -44,7 +45,13 @@ export async function createSession(userId: string) {
   jar.set(COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    // Cloud production is HTTPS-only. Tinker Local is served over
+    // http://localhost by default, where a Secure cookie would be
+    // dropped by some browsers; the compose package binds localhost
+    // only. Behind an HTTPS reverse proxy, set ORETHA_COOKIE_SECURE=1.
+    secure:
+      process.env.NODE_ENV === "production" &&
+      (!isTinkerMode() || process.env.ORETHA_COOKIE_SECURE === "1"),
     path: "/",
     maxAge: 60 * 60 * 24 * 30,
   });

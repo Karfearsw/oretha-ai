@@ -1,0 +1,30 @@
+[package]
+name = "oretha-desktop"
+version = "0.1.0"
+description = "Oretha AI desktop app (remote shell for aioretha.app)"
+authors = ["Karfear Labs"]
+edition = "2021"
+
+[lib]
+name = "oretha_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-deep-link = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-updater = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
