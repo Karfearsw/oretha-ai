@@ -74,6 +74,8 @@
   --solid: #171613;
   --field-o: 0.34;
   --field-veil: rgba(255, 255, 255, 0.07);
+  /* Gold that stays readable as text: brand gold on dark, deep gold on cream. */
+  --gold-ink: #d4a017;
 }
 
 /* ── Light theme ──────────────────────────────────────────────
@@ -105,6 +107,7 @@ html[data-theme="light"] {
   --solid: #fdfaf1;
   --field-o: 0.55;
   --field-veil: rgba(255, 255, 255, 0.5);
+  --gold-ink: #7a5608;
 }
 
 html[data-theme="dark"] {
@@ -135,6 +138,7 @@ html[data-theme="dark"] {
     --solid: #fdfaf1;
     --field-o: 0.55;
     --field-veil: rgba(255, 255, 255, 0.5);
+  --gold-ink: #7a5608;
   }
 }
 
@@ -669,5 +673,93 @@ body.no-glass .glass-card-gold {
   .glass-card-gold {
     background: var(--color-elevated) !important;
     box-shadow: none !important;
+  }
+}
+
+/* ── Adaptive shell ───────────────────────────────────────────
+   Width classes: compact <600px (bottom tab bar, phone design
+   untouched), medium 600–839px (navigation rail), expanded/large
+   840px+ (sidebar, content capped at 1200px in AppShell).
+   Card grids respond to the CONTENT container, not the viewport:
+   after the rail/sidebar takes its column, the remaining width is
+   what a card actually gets — so grids reflow by container query. */
+.adaptive-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.adaptive-section-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.adaptive-nav a:focus-visible,
+.adaptive-nav button:focus-visible {
+  outline: 2px solid var(--color-gold);
+  outline-offset: 2px;
+}
+
+@media (min-width: 600px) {
+  .adaptive-content {
+    container-type: inline-size;
+    container-name: app-content;
+  }
+  /* Page gutter grows with the form factor; chat detail keeps its
+     own pane padding so its header/composer span the pane. */
+  .adaptive-content:not(.adaptive-chat-content) > div > main {
+    padding-inline: 1.5rem;
+  }
+  /* Glass blur is chrome-only at medium+: rail/sidebar, bars,
+     dialogs and the FAB keep frost; content cards become tint +
+     border so dozens of cards never each run backdrop-filter. */
+  .adaptive-content .glass-card,
+  .adaptive-content .glass-card-gold {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (min-width: 840px) {
+  .adaptive-content:not(.adaptive-chat-content) > div > main {
+    padding-inline: 2rem;
+  }
+}
+
+@container app-content (min-width: 620px) {
+  .adaptive-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .adaptive-section-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .adaptive-section-grid > h2 {
+    grid-column: 1 / -1;
+  }
+}
+
+@container app-content (min-width: 980px) {
+  .adaptive-grid-wide {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* Foldables — progressive enhancement only. On dual-segment
+   viewports, open a hinge-sized gap between shell columns (and
+   between the chat list and conversation) so primary content
+   never sits under the fold. Browsers without segment support
+   ignore this and keep the normal gapless layout. */
+@media (horizontal-viewport-segments: 2) {
+  .adaptive-shell,
+  .adaptive-chat-layout {
+    column-gap: calc(
+      env(viewport-segment-left 1 0, 0px) -
+        env(viewport-segment-right 0 0, 0px)
+    );
+  }
+}
+@media (vertical-viewport-segments: 2) {
+  .adaptive-shell {
+    row-gap: calc(
+      env(viewport-segment-top 0 1, 0px) -
+        env(viewport-segment-bottom 0 0, 0px)
+    );
   }
 }

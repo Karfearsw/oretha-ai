@@ -254,7 +254,7 @@ export default function InboxPage() {
             </p>
           )}
 
-          <section className="flex flex-col gap-2.5">
+          <section className="adaptive-grid gap-2.5">
             {shown.length === 0 ? (
               <p className="rounded-[14px] border border-dashed border-white/10 p-6 text-center text-[12.5px] text-clay">
                 {emails.length === 0

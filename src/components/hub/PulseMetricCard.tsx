@@ -6,7 +6,7 @@ export function PulseMetricCard({ metric }: { metric: PulseMetric }) {
   return (
     <Link
       href="/office/pulse"
-      className="flex w-[148px] shrink-0 flex-col gap-2 rounded-[16px] border border-white/8 bg-elevated p-3.5 transition active:scale-[0.97]"
+      className="flex w-[148px] shrink-0 flex-col gap-2 rounded-[16px] border border-white/8 bg-elevated p-3.5 transition active:scale-[0.97] min-[600px]:w-auto"
     >
       <span className="text-[11px] font-medium uppercase tracking-wide text-clay">
         {metric.label}

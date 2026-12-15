@@ -21,12 +21,15 @@ export type OrethaIconName =
   | "music"
   | "social";
 
-type Tone = "gold" | "violet" | "cream" | "clay";
+type Tone = "gold" | "gold-ink" | "ink" | "violet" | "cream" | "sand" | "clay";
 
 const COLORS: Record<Tone, string> = {
   gold: "var(--color-gold)",
+  "gold-ink": "var(--gold-ink, var(--color-gold))",
+  ink: "#0a0a0b",
   violet: "#a78bfa",
   cream: "var(--color-cream)",
+  sand: "var(--color-sand)",
   clay: "var(--color-clay)",
 };
 

@@ -81,8 +81,8 @@ export default function HubPage() {
   const firstName = (user?.name ?? "").split(" ")[0];
 
   return (
-    <main className="pad-safe-top flex flex-col gap-6 px-4 pt-2">
-      <header className="flex items-center justify-between">
+    <main className="pad-safe-top flex flex-col gap-6 px-4 pt-2 min-[1200px]:grid min-[1200px]:grid-cols-2 min-[1200px]:items-start">
+      <header className="flex items-center justify-between min-[1200px]:col-span-2">
         <div>
           <p className="font-display text-[22px] font-bold text-cream">
             {firstName ? `Evening, ${firstName}.` : "Evening."}
@@ -102,12 +102,12 @@ export default function HubPage() {
         </Link>
       </header>
 
-      <HeroBanner />
+      <div className="min-[1200px]:col-span-2"><HeroBanner /></div>
 
       <PasskeyNudge userId={user?.id} />
 
       {metrics.length > 0 && (
-        <section aria-label="Today's pulse">
+        <section aria-label="Today's pulse" className="min-[1200px]:col-span-2">
           <div className="mb-2.5 flex items-center justify-between">
             <h2 className="font-display text-[16px] font-bold text-cream">
               Today&apos;s Pulse
@@ -116,7 +116,7 @@ export default function HubPage() {
               Full pulse
             </Link>
           </div>
-          <div className="no-scrollbar -mx-4 flex gap-3 overflow-x-auto px-4">
+          <div className="no-scrollbar -mx-4 flex gap-3 overflow-x-auto px-4 min-[600px]:mx-0 min-[600px]:grid min-[600px]:grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] min-[600px]:overflow-visible min-[600px]:px-0">
             {metrics.map((m) => (
               <PulseMetricCard key={m.id} metric={m} />
             ))}
@@ -132,7 +132,7 @@ export default function HubPage() {
               initial={{ opacity: 0, y: 14 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.05 * i, duration: 0.3 }}
-              className={f.full ? "col-span-2" : ""}
+              className={f.full ? "col-span-2 min-[1200px]:col-span-1" : ""}
             >
               <FeatureCard {...f} />
             </motion.div>
@@ -171,7 +171,7 @@ export default function HubPage() {
         )}
       </section>
 
-      <p className="pb-2 text-center text-[11.5px] text-clay">
+      <p className="pb-2 text-center text-[11.5px] text-clay min-[1200px]:col-span-2">
         Built for us. Uncensored by design.
       </p>
     </main>

@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/Button";
 export function HeroBanner() {
   return (
     <section
-      className="relative overflow-hidden rounded-[24px] border border-white/10 p-5"
+      className="relative overflow-hidden rounded-[24px] border border-white/10 p-5 min-[840px]:p-8"
       style={{
         background:
           "linear-gradient(135deg, rgba(212,162,78,0.16), rgba(124,58,237,0.16) 55%, rgba(19,19,22,0.9))",
@@ -18,7 +18,7 @@ export function HeroBanner() {
       <p className="font-display text-[10px] font-bold uppercase tracking-[0.22em] text-gold">
         Oretha AI
       </p>
-      <h1 className="mt-2 font-display text-[26px] font-bold leading-[1.15] text-cream">
+      <h1 className="mt-2 max-w-[36rem] font-display text-[26px] font-bold leading-[1.15] text-cream min-[840px]:text-[34px]">
         Uncensored Black-powered AI for your work, art, and hustle.
       </h1>
       <p className="mt-2 text-[13.5px] leading-snug text-sand">

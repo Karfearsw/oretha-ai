@@ -2,29 +2,32 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { OrethaIcon, type OrethaIconName } from "@/components/brand/OrethaIcon";
+import { OrethaIcon } from "@/components/brand/OrethaIcon";
+import {
+  PRIMARY_DESTINATIONS,
+  isDestinationActive,
+} from "@/components/layout/navigation";
 
-export const TABS: { href: string; label: string; icon: OrethaIconName }[] = [
-  { href: "/hub", label: "Hub", icon: "hub" },
-  { href: "/chats", label: "Chats", icon: "chats" },
-  { href: "/office", label: "Office", icon: "office" },
-  { href: "/media", label: "Lab", icon: "media" },
-  { href: "/profile", label: "You", icon: "profile" },
-];
+/** Back-compat export; the destinations model lives in navigation.ts. */
+export const TABS = PRIMARY_DESTINATIONS;
 
+/**
+ * Compact chrome (<600px): the bottom tab bar, unchanged from the phone
+ * design — four destinations around the centre quick-actions slot.
+ * At 600px+ the rail/sidebar (SideNav) takes over and this hides.
+ */
 export function BottomNav() {
   const pathname = usePathname();
-  const isActive = (href: string) => pathname.startsWith(href);
 
   return (
     <nav
-      className="glass-bar fixed inset-x-0 bottom-0 z-40 mx-auto max-w-[32rem] border-t border-white/8"
+      className="adaptive-nav glass-bar fixed inset-x-0 bottom-0 z-40 mx-auto max-w-[32rem] border-t border-white/8 min-[600px]:hidden"
       style={{ paddingBottom: "var(--safe-bottom)" }}
       aria-label="Primary"
     >
       <div className="grid grid-cols-5">
-        {TABS.map((tab, i) => {
-          const active = isActive(tab.href);
+        {PRIMARY_DESTINATIONS.map((tab, i) => {
+          const active = isDestinationActive(pathname, tab);
           if (i === 2) return <div key="fab-slot" className="pointer-events-none" aria-hidden />;
           return (
             <Link

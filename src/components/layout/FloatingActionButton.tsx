@@ -34,9 +34,9 @@ export function FloatingActionButton() {
   const [open, setOpen] = useState(false);
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-50 mx-auto flex max-w-[32rem] justify-end pr-4">
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-50 mx-auto flex max-w-[32rem] justify-end pr-4 min-[600px]:max-w-none min-[600px]:pr-0">
       <div
-        className="pointer-events-auto absolute bottom-[78px] right-4 flex flex-col items-end gap-3"
+        className="pointer-events-auto absolute bottom-[78px] right-4 flex flex-col items-end gap-3 min-[600px]:bottom-6 min-[600px]:right-6"
         style={{ paddingBottom: "var(--safe-bottom)" }}
       >
         <AnimatePresence>
