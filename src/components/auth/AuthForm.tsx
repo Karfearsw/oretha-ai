@@ -8,10 +8,20 @@ import { Eye, EyeOff } from "lucide-react";
 export function AuthForm({
   mode,
   next = "/hub",
+  onSuccess,
+  hideAccountLink = false,
 }: {
   mode: "signup" | "signin";
   /** Route to push after success — signup defaults into the setup wizard via page prop. */
   next?: string;
+  /**
+   * Additive hook for flows that continue in place after sign-in
+   * (desktop handoff) instead of navigating. When set, it replaces
+   * the post-sign-in navigation; the session cookie is already set.
+   */
+  onSuccess?: () => void;
+  /** Hide the sign-in/create-account cross-link (desktop handoff). */
+  hideAccountLink?: boolean;
 }) {
   const router = useRouter();
   const isSignup = mode === "signup";
@@ -39,6 +49,10 @@ export function AuthForm({
       if (!res.ok) {
         setError(data.error ?? "Something went wrong. Try again.");
         setBusy(false);
+        return;
+      }
+      if (onSuccess) {
+        onSuccess();
         return;
       }
       router.replace(isSignup ? next : "/hub");
@@ -127,15 +141,17 @@ export function AuthForm({
             : "Sign in"}
       </button>
 
-      <p className="text-center text-[13.5px] text-sand">
-        {isSignup ? "Already in the family? " : "New to Oretha? "}
-        <Link
-          href={isSignup ? "/signin" : "/signup"}
-          className="font-semibold text-gold"
-        >
-          {isSignup ? "Sign in" : "Create an account"}
-        </Link>
-      </p>
+      {!hideAccountLink && (
+        <p className="text-center text-[13.5px] text-sand">
+          {isSignup ? "Already in the family? " : "New to Oretha? "}
+          <Link
+            href={isSignup ? "/signin" : "/signup"}
+            className="font-semibold text-gold"
+          >
+            {isSignup ? "Sign in" : "Create an account"}
+          </Link>
+        </p>
+      )}
     </form>
   );
 }
