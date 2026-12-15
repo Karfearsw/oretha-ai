@@ -151,6 +151,33 @@ docker compose --env-file .env.tinker down
 Old models stay in the volume until you remove them with Ollama's
 own commands. They use disk, so delete sizes you no longer use.
 
+## Uncensored local models (your machine, your choice)
+
+Tinker runs on your computer, so which model answers is your call —
+including uncensored builds that hosted providers won't serve. The
+Dolphin family (Eric Hartford) is the long-standing option in
+Ollama's library. Checked December 12, 2026:
+
+| Model | Download | Context | Notes |
+| --- | ---: | ---: | --- |
+| `dolphin3:8b` | ~4.9 GB | 128K | Dolphin 3.0 on Llama 3.1 8B; the current pick. 8 GB GPU or 16 GB RAM Mac handles it |
+| `dolphin-mistral` | ~4.1 GB | 32K | Dolphin 2.8 on Mistral 7B; lightest of the family |
+| `dolphin-llama3:8b` | ~4.7 GB | 8K | Previous generation; short context |
+| `dolphin-mixtral:8x7b` | ~26 GB | 32K | Needs ~28 GB memory — big rigs only |
+
+To use one: set `OLLAMA_MODEL=dolphin3:8b` in `.env.tinker`, then
+follow "Change the model" above. The default stays `qwen3:4b`.
+
+Honest notes: uncensored means the refusal training was filtered
+out — quality and judgment vary, licenses travel with the base
+model (Dolphin 3.0 carries the Llama 3.1 Community License), and
+what you generate on your machine is your responsibility. Oretha's
+app-level legal floor (minors, non-consensual imagery, weapons /
+malware / fraud instructions, self-harm methods) still applies in
+chat regardless of model. Sources:
+https://unrestricted.chat/blog/ollama-uncensored-models ·
+https://localaimaster.com/blog/best-uncensored-local-llms
+
 ## Use a GPU (optional)
 
 CPU-only works. For NVIDIA on Linux or Windows Docker Desktop,

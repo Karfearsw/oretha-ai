@@ -115,3 +115,30 @@ export function toProviderError(err: unknown, provider = "provider"): ProviderEr
 export function humanMessageFor(_err: unknown): string {
   return HUMAN_ERROR_MESSAGE;
 }
+
+/**
+ * Distinct, still-safe message per failure class (2026-12-12 chat fix).
+ * The class is safe to show — it names the kind of problem and the way
+ * out (retry / add your own key) without leaking provider detail.
+ */
+export function humanMessageForCode(code: ProviderErrorCode): string {
+  switch (code) {
+    case "billing":
+      return "The AI service's billing isn't active right now, so replies are paused. Your message is saved — add your own API key in Profile to keep chatting, or try again shortly.";
+    case "invalid_key":
+      return "The AI service rejected its API key. Your message is saved — check your own key in Profile, or try again shortly.";
+    case "not_configured":
+      return "No AI key is set up yet. Your message is saved — add your own API key in Profile to start chatting.";
+    case "rate_limited":
+      return "The AI service is rate-limited right now. Your message is saved — wait a moment and retry.";
+    case "timeout":
+      return "The AI service took too long to answer. Your message is saved — retry when you're ready.";
+    default:
+      return HUMAN_ERROR_MESSAGE;
+  }
+}
+
+/** Whether the way out is "add your own key" (show the Profile link). */
+export function codeNeedsOwnKey(code: ProviderErrorCode): boolean {
+  return code === "billing" || code === "invalid_key" || code === "not_configured";
+}

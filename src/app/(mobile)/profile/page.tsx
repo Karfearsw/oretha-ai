@@ -99,6 +99,16 @@ export default function ProfilePage() {
   // Upgrade flow
   const [upgradeOpen, setUpgradeOpen] = useState(false);
   const [upgrading, setUpgrading] = useState(false);
+  const [billingNote, setBillingNote] = useState<string | null>(null);
+  interface BillingSummary {
+    plan: string;
+    status: string;
+    limits: { maxAgents: number | null; maxWorkflows: number; dailyMessages: number };
+    usage: { messagesUsed: number; workflows: number };
+    billingEnabled: boolean;
+    cryptoPaymentsEnabled: boolean;
+  }
+  const [billing, setBilling] = useState<BillingSummary | null>(null);
 
   // Slice 3 — provider + connector health display.
   interface ProviderHealthRow {
@@ -106,6 +116,7 @@ export default function ProfilePage() {
     model: string | null;
     source: "user" | "server" | "none";
     probe: string | null;
+    tier?: "free" | null;
   }
   const PROVIDER_DISPLAY: Record<string, string> = {
     meta: "Meta",
@@ -190,6 +201,12 @@ export default function ProfilePage() {
       .then((d) => {
         if (Array.isArray(d?.providers)) setProviderHealth(d.providers);
         if (d?.tinker) setTinker(d.tinker);
+      })
+      .catch(() => {});
+    fetch("/api/billing")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.plan) setBilling(d);
       })
       .catch(() => {});
   }, []);
@@ -288,22 +305,69 @@ export default function ProfilePage() {
   async function upgrade(toPlan: "free" | "pro") {
     if (upgrading) return;
     setUpgrading(true);
+    setBillingNote(null);
     try {
-      const r = await fetch("/api/plan", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ plan: toPlan }),
-      });
+      // Billing live → Stripe Checkout. Billing off → early-access
+      // self-serve switch (server refuses it once billing is on).
+      const r = billing?.billingEnabled
+        ? await fetch("/api/billing/checkout", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ plan: toPlan }),
+          })
+        : await fetch("/api/plan", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ plan: toPlan }),
+          });
+      const d = await r.json().catch(() => null);
+      if (r.ok && d?.url) {
+        window.location.href = d.url;
+        return;
+      }
       if (r.ok) {
         setUpgradeOpen(false);
         router.refresh();
+      } else {
+        setBillingNote(d?.message ?? "That didn't go through — try again later.");
       }
     } finally {
       setUpgrading(false);
     }
   }
 
-  const plan = user?.plan ?? "free";
+  async function payWithCrypto() {
+    if (upgrading) return;
+    setUpgrading(true);
+    setBillingNote(null);
+    try {
+      const r = await fetch("/api/billing/crypto/invoice", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ plan: "pro" }),
+      });
+      const d = await r.json().catch(() => null);
+      if (r.ok && d?.checkoutUrl) {
+        window.location.href = d.checkoutUrl;
+        return;
+      }
+      setBillingNote(d?.message ?? "Crypto checkout isn't open yet.");
+    } finally {
+      setUpgrading(false);
+    }
+  }
+
+  async function manageBilling() {
+    const r = await fetch("/api/billing/portal", { method: "POST" });
+    const d = await r.json().catch(() => null);
+    if (r.ok && d?.url) window.location.href = d.url;
+    else setBillingNote(d?.message ?? "Billing portal isn't open yet.");
+  }
+
+  const plan = billing?.plan ?? user?.plan ?? "free";
+  const messagesUsed = billing?.usage.messagesUsed ?? 0;
+  const dailyMessages = billing?.limits.dailyMessages ?? 20;
+  const usagePct = Math.min(100, Math.round((messagesUsed / Math.max(1, dailyMessages)) * 100));
 
   return (
     <main className="pad-safe-top flex flex-col gap-5 px-4 pt-2">
@@ -372,7 +436,7 @@ export default function ProfilePage() {
                 </p>
                 <p className="text-[12px] text-sand">
                   {plan === "free"
-                    ? "3 agents · 1 workflow · community models"
+                    ? "3 agents · 1 workflow · pooled free models"
                     : "Unlimited agents · 5 workflows · priority models"}
                 </p>
               </div>
@@ -383,9 +447,46 @@ export default function ProfilePage() {
               </Button>
             ) : (
               <Chip tone="gold">
-                <Crown size={11} /> Pro
+                <Crown size={11} /> {plan === "team" ? "Team" : "Pro"}
               </Chip>
             )}
+          </div>
+          <div className="mt-3">
+            <div className="flex items-center justify-between text-[12px] text-sand">
+              <span>Messages today</span>
+              <span>
+                {messagesUsed} / {dailyMessages}
+              </span>
+            </div>
+            <div
+              className="mt-1.5 h-2 overflow-hidden rounded-full bg-white/10"
+              role="progressbar"
+              aria-valuenow={messagesUsed}
+              aria-valuemin={0}
+              aria-valuemax={dailyMessages}
+              aria-label="Messages used today"
+            >
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-gold to-violet"
+                style={{ width: `${usagePct}%` }}
+              />
+            </div>
+            <p className="mt-1.5 text-[11.5px] leading-snug text-clay">
+              {plan === "free"
+                ? "Free chat rides pooled community models — on busy days the pool can run out before your cap. Your own key rides first and isn't metered."
+                : "Resets daily (UTC). Your own key rides first and isn't metered."}
+            </p>
+            {plan !== "free" && billing?.billingEnabled ? (
+              <button
+                onClick={manageBilling}
+                className="mt-2 min-h-[44px] text-[13px] font-semibold text-gold"
+              >
+                Manage billing
+              </button>
+            ) : null}
+            {billingNote ? (
+              <p className="mt-1 text-[12px] text-sand">{billingNote}</p>
+            ) : null}
           </div>
         </div>
       </section>
@@ -597,6 +698,8 @@ export default function ProfilePage() {
               Every model provider, and which key answers for it. Check
               health asks each configured provider if its key still works —
               no completions spent.
+              {providerHealth.some((p) => p.tier === "free") &&
+                " The free tier is the safety net: basic chat keeps answering on it when the main provider is down, within its daily limits."}
             </p>
             {providerHealth.map((p) => (
               <div
@@ -615,6 +718,7 @@ export default function ProfilePage() {
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
+                  {p.tier === "free" && <Chip tone="complete">Free tier</Chip>}
                   {p.source === "user" ? (
                     <Chip tone="gold">Your key</Chip>
                   ) : p.source === "server" ? (
@@ -781,15 +885,19 @@ export default function ProfilePage() {
             <p className="font-display text-[15px] font-bold text-cream">
               Everything unlocks:
             </p>
-            {["Unlimited agents in your crew", "Up to 5 scheduled workflows", "Priority models — your key rides first"].map((f) => (
+            {["Unlimited agents in your crew", "Up to 5 scheduled workflows", "1,000 messages a day", "Priority models — your key rides first"].map((f) => (
               <p key={f} className="flex items-center gap-2 text-[13.5px] text-sand">
                 <Check size={14} className="shrink-0 text-gold" /> {f}
               </p>
             ))}
             <p className="text-[12px] leading-snug text-clay">
-              Early access: Pro activates right now, no card. When billing
-              arrives, existing Pro members keep their founding rate.
+              {billing?.billingEnabled
+                ? "Checkout is handled by Stripe. Cancel anytime from Manage billing."
+                : "Billing is launching soon. Early access: Pro activates right now, no card."}
             </p>
+            {billingNote ? (
+              <p className="text-[12.5px] text-sand">{billingNote}</p>
+            ) : null}
           </div>
           <Button
             variant="gradient"
@@ -797,8 +905,29 @@ export default function ProfilePage() {
             onClick={() => upgrade("pro")}
             loading={upgrading}
           >
-            <Crown size={18} /> {upgrading ? "Activating…" : "Activate Pro"}
+            <Crown size={18} />{" "}
+            {upgrading
+              ? "Working…"
+              : billing?.billingEnabled
+                ? "Upgrade with card"
+                : "Activate Pro"}
           </Button>
+          {billing?.cryptoPaymentsEnabled ? (
+            <Button
+              variant="ghost"
+              size="lg"
+              onClick={payWithCrypto}
+              loading={upgrading}
+            >
+              Pay with crypto
+            </Button>
+          ) : null}
+          <a
+            href="/pricing"
+            className="flex min-h-[44px] items-center justify-center text-center text-[13px] font-semibold text-gold"
+          >
+            Compare plans
+          </a>
           <button
             onClick={() => setUpgradeOpen(false)}
             className="text-center text-[13px] font-semibold text-clay"
