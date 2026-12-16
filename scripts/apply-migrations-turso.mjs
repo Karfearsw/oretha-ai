@@ -65,9 +65,14 @@ for (const dir of dirs) {
   const sql = readFileSync(sqlPath, "utf8");
   const checksum = createHash("sha256").update(sql).digest("hex");
 
-  // Split into statements on semicolon-terminated lines (these migrations are
-  // plain DDL/DML with no semicolons inside string literals).
+  // Split into statements on semicolons (these migrations are plain DDL/DML
+  // with no semicolons inside string literals). Strip comment lines first:
+  // a semicolon inside a `--` comment would otherwise split off a
+  // comment-only chunk, which libsql rejects as an empty statement.
   const statements = sql
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith("--"))
+    .join("\n")
     .split(";")
     .map((s) => s.trim())
     .filter(Boolean);
