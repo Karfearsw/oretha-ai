@@ -55,7 +55,7 @@ your machine.
 | Prompt Forge | `/forge` | **Live** | Prompt builder + scorer (Job / Why / Guardrails / Done), image/task/build modes, copy-out |
 | Muse Dashboard starter | `/muse-dashboard` | **Live** | Free copy-the-prompt starter; full saved dashboard is signed-in |
 | Koloqua dictation | `/koloqua` | **Live, accuracy limited** | Free voice dictation with vocabulary formatting. Browser speech recognizer is weak on iPhone — Whisper upgrade planned (§6). See [koloqua plan](koloqua-windows-mobile-plan.md) |
-| Pricing | `/pricing` | **Live** | Free / Pro / Team, "Billing launching soon", Pro price TBD by owner |
+| Pricing | `/pricing` | **Live** | Free $0 / Pro $12/mo Africa-first ($120/yr, BYOK $8) / Team $25/seat; credits + specialist agents; checkout flag-gated, waitlist CTAs. See [billing](billing.md) |
 
 ### Signed-in app
 
@@ -205,6 +205,23 @@ Standing rules:
 - **Lane separation:** Oretha and the CRM (Luxe RM) are separate repos,
   forks, deploys, and reports. Never mix pushes or updates between them.
 
+### Pricing (owner-set Dec 16, 2026)
+
+Africa-first anchor: **Pro $12/mo** ($120/yr — 2 months free; BYOK $8/mo;
+founder's rate: first 100 lock $12 for life) vs the $20 global tools charge.
+Team $25/seat/mo ($250/seat/yr). Free $0 (3 agents, 20 msgs/day, Koloqua
+10 min/day, Pilot 5 min/day). Pro: unlimited agents, 1,000 msgs/day, Pilot
+120 + Koloqua 120 min/day, all 38 connectors + MCP hub, 2 specialist agents
+included. Team adds shared agents/connectors, admin, Melegueta, 300/300
+minutes, all 4 specialists. Credits never expire: Starter $5/100, Builder
+$15/350, Power $40/1,000; burn Pilot 1/min, Koloqua 1/2min, premium run 2,
+agent run 1 (launch rates; bought credits keep their rate). Specialist
+agents $9/agent/mo (Sales Coach, Wholesaling Analyst, Content Engine, Office
+Manager), Rolling out. Mobile-money payments Coming soon. Single source of
+truth: `src/lib/plans.ts`; page, metering, and docs read from it. Checkout
+stays flag-gated (`BILLING_ENABLED`) with honest waitlist CTAs until Stripe
+prices exist. Full detail: [billing](billing.md).
+
 ---
 
 ## 5. Roadmap
@@ -215,7 +232,7 @@ Standing rules:
 | Pilot Phase 2 streaming | Planned | Continuous frame stream + streaming voice interrupt; needs streaming-capable model route. Phase 1 screenshot loop first, verified on real Windows |
 | Windows signed release | Coming soon | Signing (Azure Artifact Signing or Store MSIX), updater keypair, CI build, real-Windows test, publish, then flip landing button |
 | Microsoft Store PWA listing | Coming soon | Partner Center account, screenshots, privacy page, submission |
-| Billing activation | Scaffolded | Owner sets Pro price, Stripe test-mode round trip, then `BILLING_ENABLED` |
+| Billing activation | Scaffolded | Prices set Dec 16, 2026 (Pro $12 Africa-first); create Stripe Products/Prices per [billing](billing.md) env table, test-mode round trip, then `BILLING_ENABLED` |
 | Crypto payments | Scaffolded | Processor pick (BTCPay self-hosted vs NOWPayments), KYC, tax/AML record-keeping; compliant by design, no evasion tooling |
 | Connector reviews | Coming soon | Provider app registration/review for LinkedIn, Meta, Instagram, TikTok, QuickBooks, GitHub OAuth; Google verification for sensitive scopes |
 | Muse Spark connection | Rolling out | Default provider wiring exists (`LLM_PROVIDER=meta`); verify live with owner key — must be really connected, not a UI row |
