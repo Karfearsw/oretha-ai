@@ -38,6 +38,7 @@ import Link from "next/link";
 import { generateAgentFiles } from "@/lib/agentFiles";
 import { PasskeySettings } from "@/components/passkeys/PasskeySettings";
 import { ConnectorsSection } from "@/components/connectors/ConnectorsSection";
+import { ConnectorIcon } from "@/components/connectors/ConnectorIcon";
 
 const FILE_META: Record<string, { icon: typeof FileText; desc: string }> = {
   "IDENTITY.md": { icon: Fingerprint, desc: "Who she is" },
@@ -390,6 +391,28 @@ export default function ProfilePage() {
         </div>
       </header>
 
+      <a
+        href="#connections"
+        className="flex min-h-11 items-center gap-3 rounded-[18px] border border-gold/25 bg-elevated p-4 transition hover:border-gold/45 active:scale-[0.99] min-[1100px]:col-span-2"
+      >
+        <span className="flex shrink-0 -space-x-2" aria-hidden>
+          <ConnectorIcon id="gmail" name="Gmail" brandColor="#ea4335" size={40} />
+          <ConnectorIcon id="github" name="GitHub" brandColor="#f5f5f5" size={40} />
+          <ConnectorIcon id="slack" name="Slack" brandColor="#e01e5a" size={40} />
+          <ConnectorIcon id="stripe" name="Stripe" brandColor="#635bff" size={40} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-display text-[15px] font-bold text-cream">
+            Connections
+          </span>
+          <span className="mt-0.5 block text-[12.5px] leading-snug text-sand">
+            Connect Gmail, GitHub, Slack, payments, MCP servers and more —
+            guided wizard, all in one area below.
+          </span>
+        </span>
+        <ChevronRight size={18} className="shrink-0 text-clay" aria-hidden />
+      </a>
+
       <section aria-label="Agent files" className="adaptive-section-grid gap-2.5">
         <h2 className="font-display text-[16px] font-bold text-cream">
           {agentName}&apos;s files
@@ -706,9 +729,24 @@ export default function ProfilePage() {
                 key={p.provider}
                 className="flex items-center gap-3 border-t border-white/6 pt-2.5"
               >
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/6 font-display text-[13px] font-bold text-cream">
-                  {(PROVIDER_DISPLAY[p.provider] ?? p.provider).charAt(0)}
-                </span>
+                {["openai", "anthropic", "groq"].includes(p.provider) ? (
+                  <ConnectorIcon
+                    id={p.provider}
+                    name={PROVIDER_DISPLAY[p.provider] ?? p.provider}
+                    brandColor={
+                      p.provider === "openai"
+                        ? "#10a37f"
+                        : p.provider === "anthropic"
+                          ? "#d97757"
+                          : "#f55036"
+                    }
+                    size={36}
+                  />
+                ) : (
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/6 font-display text-[13px] font-bold text-cream">
+                    {(PROVIDER_DISPLAY[p.provider] ?? p.provider).charAt(0)}
+                  </span>
+                )}
                 <div className="min-w-0 flex-1">
                   <p className="text-[13.5px] font-semibold text-cream">
                     {PROVIDER_DISPLAY[p.provider] ?? p.provider}

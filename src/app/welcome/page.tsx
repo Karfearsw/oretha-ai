@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 import { getSessionUser } from "@/lib/auth";
 import { OrethaMark } from "@/components/ui/OrethaMark";
+import { ConnectorIcon } from "@/components/connectors/ConnectorIcon";
+import { CONNECTOR_CATALOG } from "@/lib/connectorCatalog";
 import { FreeTools } from "./FreeTools";
 
 export const metadata: Metadata = {
@@ -76,6 +78,24 @@ const ACCOUNT_FEATURES = [
     badge: "Rolling out",
     body: "Our internal security team, built in. Melegueta constantly tests Oretha itself — hunting weak spots before anyone else finds them, so your account and your data stay hard to hack.",
   },
+] as const;
+
+/* Signed-out preview of the Connections hub: real brand marks from the
+ * same catalog the signed-in surface renders, so what people see here
+ * is what they get inside. Count comes from the catalog itself. */
+const CONNECTOR_PREVIEW_IDS = [
+  "gmail",
+  "gcalendar",
+  "drive",
+  "youtube",
+  "github",
+  "slack",
+  "notion",
+  "stripe",
+  "shopify",
+  "discord",
+  "zoom",
+  "zapier",
 ] as const;
 
 const FUTURE_POINTS = [
@@ -281,6 +301,66 @@ export default async function WelcomePage() {
               </article>
             ))}
           </div>
+
+          {/* Connections preview — connectors + MCP + wizard, signed out */}
+          <article className="mt-4 rounded-[20px] border border-gold/25 bg-elevated/70 p-5 shadow-[0_12px_34px_rgba(0,0,0,0.35)] sm:p-6">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <h3 className="font-display text-[19px] font-semibold text-cream">
+                Connect your tools
+              </h3>
+              <Badge>Rolling out</Badge>
+            </div>
+            <p className="mt-1.5 max-w-2xl text-[14px] leading-relaxed text-sand">
+              Inside your account, one Connections area holds{" "}
+              {CONNECTOR_CATALOG.length} connector profiles — Gmail, Calendar,
+              GitHub, Slack, Stripe, Shopify and more — plus MCP tool servers
+              and the programs they feed. A guided{" "}
+              <strong className="text-cream">Connect something</strong> wizard
+              walks you through each one: pick a goal, check the permission,
+              connect, test. Some providers are still Coming soon while their
+              app reviews finish — Oretha labels those honestly, never as
+              connected.
+            </p>
+            <div
+              className="mt-4 flex flex-wrap gap-2"
+              aria-label="Connector logos preview"
+            >
+              {CONNECTOR_PREVIEW_IDS.map((id) => {
+                const entry = CONNECTOR_CATALOG.find((row) => row.id === id);
+                if (!entry) return null;
+                return (
+                  <span key={id} className="flex flex-col items-center gap-1">
+                    <ConnectorIcon
+                      id={entry.id}
+                      name={entry.name}
+                      brandColor={entry.brandColor}
+                      size={48}
+                    />
+                    <span className="max-w-14 truncate text-[10.5px] font-medium text-sand">
+                      {entry.name}
+                    </span>
+                  </span>
+                );
+              })}
+              <span className="flex items-center px-1 text-[12.5px] font-semibold text-sand">
+                + {CONNECTOR_CATALOG.length - CONNECTOR_PREVIEW_IDS.length} more
+              </span>
+            </div>
+            <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
+              <Link
+                href="/signup"
+                className="flex h-12 items-center justify-center rounded-[16px] bg-gradient-to-r from-gold to-violet px-6 font-display text-[15px] font-semibold text-canvas transition active:scale-[0.98]"
+              >
+                Create an account to connect
+              </Link>
+              <Link
+                href="/signin"
+                className="flex h-12 items-center justify-center rounded-[16px] border border-cream/12 px-6 font-display text-[15px] font-semibold text-cream transition active:scale-[0.98]"
+              >
+                Sign in to your Connections
+              </Link>
+            </div>
+          </article>
 
           <div className="mt-9 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center">
             <Link

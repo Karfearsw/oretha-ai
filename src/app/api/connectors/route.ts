@@ -18,7 +18,7 @@ import {
   type ConnectorFields,
   type ConnectorKind,
 } from "@/lib/connectors";
-import { isGoogleService } from "@/lib/connectorCatalog";
+import { connectorUsedBy, isGoogleService } from "@/lib/connectorCatalog";
 import {
   checkGoogleHealth,
   disconnectGoogle,
@@ -164,7 +164,13 @@ export async function GET() {
   });
 
   return NextResponse.json({
-    connectors,
+    /* Explicit icon id + used-by programs on every profile, so any
+     * surface can render the brand mark and where it feeds. */
+    connectors: connectors.map((entry) => ({
+      ...entry,
+      icon: entry.id,
+      usedBy: connectorUsedBy(entry.id),
+    })),
     googleConfigured: googleReady,
     setupPending,
     ...(setupPending ? { message: SETUP_FINISHING_MESSAGE } : {}),
