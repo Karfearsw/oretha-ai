@@ -24,6 +24,8 @@ use tauri::{
 use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_opener::OpenerExt;
 
+mod pilot;
+
 const SITE: &str = "https://aioretha.app";
 const HANDOFF_URL: &str = "https://aioretha.app/auth/handoff?client=desktop";
 
@@ -229,7 +231,19 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![submit_code])
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .manage(pilot::PilotState::new())
+        .invoke_handler(tauri::generate_handler![
+            submit_code,
+            pilot::pilot_status,
+            pilot::pilot_pair,
+            pilot::pilot_start,
+            pilot::pilot_pause,
+            pilot::pilot_resume,
+            pilot::pilot_stop,
+            pilot::pilot_decide,
+            pilot::pilot_interrupt
+        ])
         .setup(|app| {
             // Register the oretha:// scheme (Windows: registry via
             // installer + runtime registration in dev).
@@ -266,12 +280,15 @@ pub fn run() {
                 MenuItemBuilder::with_id("paste-code", "Paste sign-in code…").build(app)?;
             let check_updates =
                 MenuItemBuilder::with_id("check-updates", "Check for updates…").build(app)?;
+            let pilot_item =
+                MenuItemBuilder::with_id("pilot", "Oretha Pilot…").build(app)?;
             let reload = MenuItemBuilder::with_id("reload", "Reload").build(app)?;
             let menu = MenuBuilder::new(app)
                 .item(
                     &SubmenuBuilder::new(app, "Oretha AI")
                         .about(Some(about))
-                        .item(&check_updates)
+                        .item(&pilot_item)
+                    .item(&check_updates)
                         .separator()
                         .quit()
                         .build()?,
@@ -285,6 +302,28 @@ pub fn run() {
                 .item(&SubmenuBuilder::new(app, "View").item(&reload).build()?)
                 .build()?;
             app.set_menu(menu)?;
+
+            // Oretha Pilot: load pairing, register kill-switch hotkeys.
+            pilot::init(app.handle());
+            {
+                use tauri_plugin_global_shortcut::{
+                    Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState,
+                };
+                let stop_shortcut =
+                    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyS);
+                let pause_shortcut =
+                    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyP);
+                let _ = app.global_shortcut().on_shortcut(stop_shortcut, |app, _, event| {
+                    if event.state() == ShortcutState::Pressed {
+                        pilot::pilot_stop(app.clone(), app.state::<pilot::PilotState>());
+                    }
+                });
+                let _ = app.global_shortcut().on_shortcut(pause_shortcut, |app, _, event| {
+                    if event.state() == ShortcutState::Pressed {
+                        pilot::pilot_pause(app.clone(), app.state::<pilot::PilotState>());
+                    }
+                });
+            }
 
             // Inject the sign-in banner helper into the main window.
             if let Some(window) = app.get_webview_window("main") {
@@ -301,6 +340,7 @@ pub fn run() {
                 }
             }
             "check-updates" => check_for_updates(app),
+            "pilot" => pilot::open_pill(app),
             _ => {}
         })
         .on_page_load(|window, payload| {
