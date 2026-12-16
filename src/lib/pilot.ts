@@ -13,6 +13,8 @@
  *    the desktop kill switch halts input injection instantly.
  */
 
+import { PLANS } from "./plans";
+
 export type PilotActionKind =
   | "click"
   | "double_click"
@@ -261,13 +263,10 @@ export function selectPilotRoute(input: PilotRoutingInput): PilotRoute | null {
   return null;
 }
 
-/** Daily Pilot minutes by plan. BYOK/Tinker are unmetered (own cost). */
+/** Daily Pilot minutes by plan — single source in plans.ts.
+ * BYOK/Tinker are unmetered (own cost). */
 export function pilotDailyMinutes(plan: "free" | "pro" | "team"): number {
-  switch (plan) {
-    case "free": return 5; // try-it only; pool math in docs
-    case "pro": return 120;
-    case "team": return 300;
-  }
+  return PLANS[plan].pilotDailyMinutes;
 }
 
 export function pilotMetered(route: PilotRoute): boolean {

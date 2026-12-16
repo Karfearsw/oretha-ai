@@ -41,16 +41,15 @@ export function PricingActions({
   if (!billingEnabled && !cryptoEnabled) {
     return (
       <div className="flex flex-col gap-2">
-        <button
-          type="button"
-          disabled
-          className="min-h-[48px] w-full rounded-[14px] border border-white/12 bg-white/5 px-5 font-display text-[15px] font-semibold text-sand"
+        <a
+          href="/signup"
+          className="flex min-h-[50px] w-full items-center justify-center rounded-[14px] bg-gradient-to-r from-gold to-violet px-5 font-display text-[15px] font-bold text-canvas transition active:scale-[0.98] motion-reduce:transition-none"
         >
-          Billing launching soon
-        </button>
-        <p className="text-center text-[12px] leading-snug text-clay">
-          Pro checkout isn&apos;t open yet — Free works today, and your own
-          API key rides first.
+          Join the Pro waitlist
+        </a>
+        <p className="text-center text-[12px] leading-snug text-sand">
+          Billing is rolling out — checkout isn&apos;t open yet. Start free
+          today and hold your founder&apos;s-rate place.
         </p>
       </div>
     );

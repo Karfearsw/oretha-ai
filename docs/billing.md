@@ -13,13 +13,57 @@ workflow create (`/api/workflows`). Agent-cap enforcement helper
 (`assertCanCreateAgent`) exists for the agent-create endpoint; today the
 crew is catalog/setup-driven with no create endpoint to gate.
 
-| | Free | Pro | Team (stub) |
+Owner pricing set **Dec 16, 2026 — Pro $12/mo Africa-first**
+(global tools charge $20; no competitor name-drops in product copy).
+`PRO_PRICE_LABEL` / `TEAM_PRICE_LABEL` env overrides still win for
+display; Stripe Price IDs come from env (table below).
+
+| | Free | Pro | Team |
 |---|---|---|---|
-| Price | $0 | **TBD** — owner sets `PRO_PRICE_LABEL` + Stripe Price | TBD, not sold |
-| Agents | 3 | Unlimited | Unlimited |
+| Price | $0 | **$12/mo, $120/yr** (2 months free) | **$25/seat/mo, $250/seat/yr** |
+| BYOK price | — | $8/mo with own key | — |
+| Agents | 3 | Unlimited | Unlimited, shared |
 | Workflows | 1 | 5 | 25 |
 | Messages/day | 20 | 1,000 | 5,000 |
+| Pilot minutes/day | 5 (try-it) | 120 | 300 pooled |
+| Koloqua minutes/day | 10 | 120 | 300 pooled |
+| Connectors | Core | All 38 + MCP hub | All 38 + MCP hub, shared |
+| Specialist agents | $9 each | 2 included | All 4 included |
 | Models | Pooled free providers | Paid priority, free pool as backup | Paid priority |
+
+**Founder's rate:** first 100 Pro subscribers lock $12/mo for life.
+The pricing page shows no live counter until a real count exists —
+never fake scarcity numbers.
+
+**Credits** (never expire, stack on any plan): Starter $5 = 100,
+Builder $15 = 350, Power $40 = 1,000. Launch burn rates, subject to
+tuning: Pilot 1 credit/min, Koloqua 1 credit/2 min, premium model
+run 2 credits, specialist agent run 1 credit. If burn rates change,
+credits already bought keep the rate they were bought at.
+
+**Specialist agents** ($9/agent/mo, rolling out): Sales Coach,
+Wholesaling Analyst, Content Engine, Office Manager. Users are only
+charged for an agent once it is live.
+
+**Africa-first payments:** card checkout rolls out first; mobile-money
+payment is Coming soon with regional pricing notes alongside it.
+
+### Stripe Price env vars (create in Stripe, set in Vercel)
+
+| Env var | Product |
+|---|---|
+| `STRIPE_PRO_PRICE_ID` / `STRIPE_PRO_ANNUAL_PRICE_ID` | Pro $12/mo / $120/yr |
+| `STRIPE_TEAM_PRICE_ID` / `STRIPE_TEAM_ANNUAL_PRICE_ID` | Team $25/seat/mo / $250/seat/yr |
+| `STRIPE_CREDITS_STARTER_PRICE_ID` | Credits Starter $5 |
+| `STRIPE_CREDITS_BUILDER_PRICE_ID` | Credits Builder $15 |
+| `STRIPE_CREDITS_POWER_PRICE_ID` | Credits Power $40 |
+| `STRIPE_AGENT_SALES_COACH_PRICE_ID` | Sales Coach $9/mo |
+| `STRIPE_AGENT_WHOLESALING_PRICE_ID` | Wholesaling Analyst $9/mo |
+| `STRIPE_AGENT_CONTENT_PRICE_ID` | Content Engine $9/mo |
+| `STRIPE_AGENT_OFFICE_PRICE_ID` | Office Manager $9/mo |
+
+Credits/agent checkout wiring lands with billing activation; until
+then the page labels them Rolling out and no charge path exists.
 
 Bring-your-own-key rides first on every plan and is **not metered** —
 the user pays their own provider. Internal/background calls (memory,
@@ -122,8 +166,9 @@ webhook verification), routes under `/api/billing/*`.
 
 ### Stripe activation steps (owner)
 
-1. Decide the Pro price. Create Product + recurring Price in Stripe
-   **test mode**; set `STRIPE_PRO_PRICE_ID` and `PRO_PRICE_LABEL`.
+1. Pro price decided Dec 16, 2026 ($12/mo, $120/yr). Create Products +
+   Prices in Stripe **test mode** per the env-var table above; set the
+   `STRIPE_*_PRICE_ID` vars in Vercel.
 2. Set `STRIPE_SECRET_KEY` (test key) in Vercel env — never in chat or
    git. Set `NEXT_PUBLIC_APP_URL=https://aioretha.app`.
 3. Add webhook endpoint `https://aioretha.app/api/billing/stripe/webhook`
