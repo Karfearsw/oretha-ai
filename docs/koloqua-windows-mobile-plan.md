@@ -14,8 +14,9 @@ Three stages, from the Dec 12 evaluation:
 1. **Decode** — faster-whisper with vocabulary biasing (`initial_prompt`
    styled sample + `hotwords`), so STACKK / FLIPSTACKK / STACKK10M
    (always two K's), Karfear, Jelleh, Ibby, Monty, Oretha, Luxe RM,
-   Krahn come out right at the source. Local engine only; the web tool
-   uses the browser's speech recognizer instead.
+   Krahn come out right at the source. Web tool now records audio and transcribes server-side with
+   Whisper large-v3-turbo on Groq (see docs/koloqua.md); the browser
+   recognizer is only the signed-out fallback.
 2. **Rule formatter** — deterministic: "new paragraph" / "new line" /
    "scratch that" commands, filler removal, vocabulary casing repairs.
    Ported to TypeScript in Oretha (`src/lib/dictation.ts`) and verified
