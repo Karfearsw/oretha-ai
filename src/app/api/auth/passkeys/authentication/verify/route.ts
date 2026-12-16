@@ -1,4 +1,8 @@
 import { NextResponse } from "next/server";
+import {
+  isMissingSchemaError,
+  setupFinishingResponse,
+} from "@/lib/setupState";
 import { verifyAuthenticationResponse } from "@simplewebauthn/server";
 import type { AuthenticationResponseJSON } from "@simplewebauthn/server";
 import { prisma } from "@/lib/prisma";
@@ -112,6 +116,7 @@ export async function POST(req: Request) {
     await createSession(stored.user.id);
     return NextResponse.json({ user: stored.user });
   } catch (err) {
+    if (isMissingSchemaError(err)) return setupFinishingResponse();
     console.error(
       "passkey authentication verify failed:",
       err instanceof Error ? err.message : "unknown error",

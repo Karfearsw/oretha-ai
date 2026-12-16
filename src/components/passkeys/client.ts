@@ -83,8 +83,8 @@ export async function addPasskey(name: string): Promise<PasskeyRow> {
 
 export async function listPasskeys(): Promise<PasskeyRow[]> {
   const res = await fetch("/api/auth/passkeys");
-  if (!res.ok) throw new Error("Couldn't load your passkeys.");
-  const data = await res.json();
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error ?? "Couldn't load your passkeys.");
   return Array.isArray(data.passkeys) ? data.passkeys : [];
 }
 

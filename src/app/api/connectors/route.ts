@@ -1,4 +1,9 @@
 import { NextResponse } from "next/server";
+import {
+  SETUP_FINISHING_MESSAGE,
+  isMissingSchemaError,
+  setupFinishingResponse,
+} from "@/lib/setupState";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
 import {
@@ -49,10 +54,25 @@ export async function GET() {
   if (!session)
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  const [rows, mailbox] = await Promise.all([
-    prisma.connector.findMany({ where: { userId: session.id } }),
-    prisma.mailbox.findFirst({ where: { userId: session.id } }),
-  ]);
+  // Pre-migration database (new connector columns/tables not there
+  // yet): still return the FULL static catalog below with a
+  // setup-pending status — never a 500, never a subset. The mailbox
+  // table predates those migrations, so email state can still load.
+  let setupPending = false;
+  const rows = await prisma.connector
+    .findMany({ where: { userId: session.id } })
+    .catch((err: unknown) => {
+      if (!isMissingSchemaError(err)) throw err;
+      setupPending = true;
+      return [];
+    });
+  const mailbox = await prisma.mailbox
+    .findFirst({ where: { userId: session.id } })
+    .catch((err: unknown) => {
+      if (!isMissingSchemaError(err)) throw err;
+      setupPending = true;
+      return null;
+    });
   const byKind = new Map(rows.map((row) => [row.kind, row]));
   const googleRow = byKind.get("google");
   const googleScopes = parseScopes(googleRow?.scopes);
@@ -60,6 +80,24 @@ export async function GET() {
   const googleReady = googleConfigured();
 
   const connectors = CONNECTOR_CATALOG.map((entry) => {
+    if (setupPending && entry.id !== "email") {
+      return {
+        ...entry,
+        status: "setup_pending" as const,
+        connected: false,
+        meta: null,
+        accountLabel: null,
+        grantedScopes: [],
+        services: [],
+        lastSyncAt: null,
+        lastSyncInfo: null,
+        lastHealthAt: null,
+        lastHealthInfo: null,
+        setupNeeded: false,
+        setupPending: true,
+      };
+    }
+
     if (entry.id === "email") {
       return {
         ...entry,
@@ -125,13 +163,18 @@ export async function GET() {
     };
   });
 
-  return NextResponse.json({ connectors, googleConfigured: googleReady });
+  return NextResponse.json({
+    connectors,
+    googleConfigured: googleReady,
+    setupPending,
+    ...(setupPending ? { message: SETUP_FINISHING_MESSAGE } : {}),
+  });
 }
 
 /* PUT /api/connectors — validate credentials live, then store encrypted.
  * Body: { kind, apiKey?, fields? }. Inbound webhook takes no fields and
  * returns its generated secret exactly once. */
-export async function PUT(req: Request) {
+async function putConnectorHandler(req: Request) {
   const session = await getSessionUser();
   if (!session)
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
@@ -215,7 +258,7 @@ export async function PUT(req: Request) {
 }
 
 /* POST /api/connectors — live health check / test ping. Body: { kind }. */
-export async function POST(req: Request) {
+async function postConnectorHandler(req: Request) {
   const session = await getSessionUser();
   if (!session)
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
@@ -290,7 +333,7 @@ export async function POST(req: Request) {
 
 /* DELETE /api/connectors?kind=github — disconnect after UI confirmation.
  * Google services disconnect the whole Google grant and revoke tokens. */
-export async function DELETE(req: Request) {
+async function deleteConnectorHandler(req: Request) {
   const session = await getSessionUser();
   if (!session)
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
@@ -305,4 +348,27 @@ export async function DELETE(req: Request) {
   }
   await deleteConnector(session.id, kind);
   return NextResponse.json({ ok: true });
+}
+
+/* Write paths get the same graceful state as GET: a pre-migration
+ * database answers "setup finishing" (503), never a raw 500. */
+async function withSetupGuard(run: () => Promise<Response>) {
+  try {
+    return await run();
+  } catch (err) {
+    if (isMissingSchemaError(err)) return setupFinishingResponse();
+    throw err;
+  }
+}
+
+export async function PUT(req: Request) {
+  return withSetupGuard(() => putConnectorHandler(req));
+}
+
+export async function POST(req: Request) {
+  return withSetupGuard(() => postConnectorHandler(req));
+}
+
+export async function DELETE(req: Request) {
+  return withSetupGuard(() => deleteConnectorHandler(req));
 }

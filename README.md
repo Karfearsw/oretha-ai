@@ -42,7 +42,7 @@ backup, security, and troubleshooting.
 | Command | What it does |
 |---|---|
 | `npm run dev` | Dev server |
-| `npm run build` | Production build + typecheck |
+| `npm run build` | Migrate DB (if configured) + production build + typecheck |
 | `npm start` | Serve the production build |
 | `npx prisma studio` | Browse the database |
 
@@ -69,9 +69,20 @@ src/
    - `DATABASE_AUTH_TOKEN` = your Turso token
    - `AUTH_SECRET` = a long random string
    - `LLM_API_KEY` = your OpenAI (or compatible) key — see **Wiring Oretha's voice** below
-4. Apply the schema once from your machine:
-   `node scripts/apply-migrations-turso.mjs "libsql://..." "your-token"` — applies the migration SQL directly and records it in `_prisma_migrations` exactly as `prisma migrate deploy` would (the Prisma 7 CLI does not accept remote `libsql://` URLs for migrations on all setups). Verify afterwards with `node scripts/verify-turso.mjs "libsql://..." "your-token"`.
-5. Deploy. `prisma generate` runs automatically during the build.
+4. Deploy. The build migrates the database itself before building
+   (`scripts/migrate-if-configured.mjs`, wired into `npm run build`):
+   with a Turso `DATABASE_URL` + `DATABASE_AUTH_TOKEN` it applies any
+   pending migrations via `scripts/apply-migrations-turso.mjs` (the
+   Prisma 7 CLI does not migrate remote `libsql://` URLs), with a
+   `file:` URL it runs `prisma migrate deploy`, and with no
+   `DATABASE_URL` it skips so local/CI builds still work. A migration
+   failure fails the build loudly instead of shipping code whose
+   tables do not exist. Already-applied migrations are skipped, so
+   every deploy re-running this is harmless. Manual equivalent, if
+   ever needed: `node scripts/apply-migrations-turso.mjs "libsql://..." "your-token"`,
+   verify with `node scripts/verify-turso.mjs "libsql://..." "your-token"`.
+   `ORETHA_SKIP_BUILD_MIGRATE=1` opts out (the Tinker image build uses
+   it; its entrypoint migrates the real data volume at container start).
 
 ## Wiring Oretha's voice (LLM)
 

@@ -1,4 +1,8 @@
 import { NextResponse } from "next/server";
+import {
+  isMissingSchemaError,
+  setupFinishingResponse,
+} from "@/lib/setupState";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
 import { MUSE_DESK_KEYS, cleanText } from "@/lib/museDashboard";
@@ -42,6 +46,7 @@ export async function PUT(req: Request) {
       desk: { key: desk.deskKey, focus: desk.focus, notes: desk.notes },
     });
   } catch (err) {
+    if (isMissingSchemaError(err)) return setupFinishingResponse();
     console.error("muse dashboard desk save failed:", err);
     return NextResponse.json({ error: "Couldn't save that desk." }, { status: 500 });
   }

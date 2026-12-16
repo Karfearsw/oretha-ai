@@ -1,4 +1,8 @@
 import { NextResponse } from "next/server";
+import {
+  isMissingSchemaError,
+  setupFinishingResponse,
+} from "@/lib/setupState";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
 import {
@@ -64,6 +68,7 @@ export async function POST(req: Request) {
       },
     });
   } catch (err) {
+    if (isMissingSchemaError(err)) return setupFinishingResponse();
     console.error("muse dashboard entry failed:", err);
     return NextResponse.json({ error: "Couldn't save that entry." }, { status: 500 });
   }
@@ -79,9 +84,15 @@ export async function DELETE(req: Request) {
   if (!id) {
     return NextResponse.json({ error: "Missing entry id." }, { status: 400 });
   }
-  const result = await prisma.museDayEntry.deleteMany({
-    where: { id, userId: user.id },
-  });
+  let result;
+  try {
+    result = await prisma.museDayEntry.deleteMany({
+      where: { id, userId: user.id },
+    });
+  } catch (err) {
+    if (isMissingSchemaError(err)) return setupFinishingResponse();
+    throw err;
+  }
   if (result.count === 0) {
     return NextResponse.json({ error: "Entry not found." }, { status: 404 });
   }

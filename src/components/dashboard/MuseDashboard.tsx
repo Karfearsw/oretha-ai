@@ -186,9 +186,23 @@ export function MuseDashboard() {
     return (
       <main className="pad-safe-top mx-auto w-full max-w-[75rem] px-4 pt-6">
         <div className={card}>
-          <p className="text-[14px] text-sand">
+          <p className="text-[14px] leading-relaxed text-sand">
             {error ?? "Loading your dashboard…"}
           </p>
+          {error && (
+            <button
+              type="button"
+              className={`${goldBtn} mt-4`}
+              onClick={() => {
+                setError(null);
+                load(month).catch((e) =>
+                  setError(e instanceof Error ? e.message : "Couldn't load."),
+                );
+              }}
+            >
+              Try again
+            </button>
+          )}
         </div>
       </main>
     );

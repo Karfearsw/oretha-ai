@@ -1,4 +1,8 @@
 import { NextResponse } from "next/server";
+import {
+  isMissingSchemaError,
+  setupFinishingResponse,
+} from "@/lib/setupState";
 import { verifyRegistrationResponse } from "@simplewebauthn/server";
 import type { RegistrationResponseJSON } from "@simplewebauthn/server";
 import { prisma } from "@/lib/prisma";
@@ -90,6 +94,7 @@ export async function POST(req: Request) {
     });
     return NextResponse.json({ passkey: publicPasskey(row) }, { status: 201 });
   } catch (err) {
+    if (isMissingSchemaError(err)) return setupFinishingResponse();
     console.error(
       "passkey registration verify failed:",
       err instanceof Error ? err.message : "unknown error",

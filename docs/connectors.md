@@ -16,6 +16,23 @@ guided setup), and an honest status:
 
 Nothing is shown as Connected from catalog data alone.
 
+The primary flow is the **Connect something** wizard (Profile →
+Connectors): pick a plain-language goal → pick a connector (search
+covers all 38 profiles; recommended ones for the goal sort first) →
+review what it enables and the permission asked → connect (Google
+sign-in, API-key form with live validation, webhook creation, or the
+mailroom) → live test and done, with connect-another. The full
+search/filter catalog stays browsable below the wizard entry, and
+disconnect/health/detail flows live there unchanged. Wizard and
+catalog share the same connect controls and API, so validation and
+honest states are identical in both.
+
+If a deploy's database migration has not landed yet, the catalog
+still lists all 38 profiles with a **Setup finishing** status and a
+plain-language banner instead of erroring; connecting opens again
+once the migration lands (the build now migrates automatically —
+see README "Deploying").
+
 ## Catalog
 
 | Connector | Category | Auth | Status before user connects |

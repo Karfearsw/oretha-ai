@@ -22,8 +22,11 @@ COPY . .
 # Standalone output is opt-in so cloud/Vercel builds are unchanged.
 # DATABASE_URL/AUTH_SECRET here are build-time placeholders only; the
 # real values are supplied at container start and never baked in.
+# Build-time DATABASE_URL below is a placeholder: skip build-time
+# migration here; the entrypoint migrates the real /data volume.
 ENV NEXT_OUTPUT_STANDALONE=1 \
     NEXT_TELEMETRY_DISABLED=1 \
+    ORETHA_SKIP_BUILD_MIGRATE=1 \
     DATABASE_URL=file:/tmp/oretha-build.db \
     AUTH_SECRET=build-only-placeholder-not-used-at-runtime
 RUN npm run build
