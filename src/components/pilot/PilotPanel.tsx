@@ -3,8 +3,9 @@
 /* Oretha Pilot control panel.
  * Consent → instruction (typed or push-to-talk) → live session view
  * with frame preview, action feed, and approval prompts.
- * Voice seam: push-to-talk uses the browser recognizer today; the
- * Whisper upgrade plugs into startDictation() without UI changes. */
+ * Voice: push-to-talk records and transcribes with Koloqua Whisper
+ * (/api/koloqua/transcribe); the browser recognizer is only the
+ * fallback when recording is unavailable, labeled lower accuracy. */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -12,6 +13,10 @@ import {
   speechRecognitionSupported,
   type SpeechRecognitionLike,
 } from "@/lib/voice";
+import {
+  useWhisperRecorder,
+  whisperRecorderSupported,
+} from "@/components/dictation/useWhisperRecorder";
 
 interface PilotStatus {
   plan: string;
@@ -62,6 +67,7 @@ export function PilotPanel() {
   const [listening, setListening] = useState(false);
   const [busy, setBusy] = useState(false);
   const recognizerRef = useRef<SpeechRecognitionLike | null>(null);
+  const whisper = useWhisperRecorder();
   const sessionId = view?.session.id ?? null;
   const live =
     view !== null &&
@@ -145,7 +151,19 @@ export function PilotPanel() {
     }
   }
 
-  function toggleDictation() {
+  async function toggleDictation() {
+    // Whisper first: record real audio, transcribe server-side.
+    if (whisperRecorderSupported()) {
+      if (whisper.recording) {
+        const result = await whisper.stopAndTranscribe();
+        if (result?.text) setInstruction(result.text);
+        else if (whisper.error) setError(whisper.error);
+        return;
+      }
+      setError(null);
+      await whisper.start();
+      return;
+    }
     if (listening) {
       recognizerRef.current?.stop();
       setListening(false);
@@ -291,10 +309,10 @@ export function PilotPanel() {
                 <button
                   type="button"
                   onClick={toggleDictation}
-                  aria-pressed={listening}
+                  aria-pressed={listening || whisper.recording}
                   className="min-h-11 rounded-[12px] border border-white/15 px-4 text-[14px] font-semibold text-cream"
                 >
-                  {listening ? "Listening… tap to stop" : "Push to talk"}
+                  {whisper.recording ? "Recording… tap to transcribe" : whisper.busy ? "Transcribing…" : listening ? "Listening… tap to stop" : "Push to talk"}
                 </button>
               </div>
               {status.devices.length === 0 && (
@@ -401,10 +419,10 @@ export function PilotPanel() {
                   <button
                     type="button"
                     onClick={toggleDictation}
-                    aria-pressed={listening}
+                    aria-pressed={listening || whisper.recording}
                     className="min-h-11 rounded-[12px] border border-white/15 px-4 text-[14px] font-semibold text-cream"
                   >
-                    {listening ? "Listening…" : "Push to talk"}
+                    {whisper.recording ? "Recording…" : whisper.busy ? "Transcribing…" : listening ? "Listening…" : "Push to talk"}
                   </button>
                 </form>
               )}

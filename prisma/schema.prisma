@@ -59,6 +59,9 @@ model User {
   pilotDevices PilotDevice[]
   pilotSessions PilotSession[]
   pilotUsageDays PilotUsageDay[]
+  koloquaUsageDays KoloquaUsageDay[]
+  // Koloqua dictionary (JSON string array), synced per user
+  koloquaVocabulary String?
 }
 
 model AgentFile {
@@ -653,6 +656,19 @@ model PilotUsageDay {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
   user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, day])
+}
+
+model KoloquaUsageDay {
+  id          String   @id @default(cuid())
+  userId      String
+  day         String   // UTC YYYY-MM-DD
+  secondsUsed Int      @default(0)
+  requests    Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, day])
 }
