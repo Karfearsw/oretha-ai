@@ -1,5 +1,7 @@
 # Oretha AI
 
+**Start here: [docs/MASTER.md](docs/MASTER.md)** — vision, what exists today, architecture, how we build, roadmap, owner runbook.
+
 Uncensored, Black-powered AI OS for work and creation — mobile-first. Chats, agents, the KEVO virtual office, workflows, and a media lab in one experience.
 
 ## Stack

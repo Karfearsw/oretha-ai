@@ -693,6 +693,72 @@ export const CONNECTOR_CATEGORIES = [
   ...new Set(CONNECTOR_CATALOG.map((connector) => connector.category)),
 ];
 
+/* Which part of Oretha each connection feeds ("used by"). Some feed a
+ * surface today (GitHub/Linear → task board, AgentMail → mailroom,
+ * model keys → chat); the rest are verified and ready for workflows
+ * and briefings as those roll out. The Programs tab says exactly
+ * that — this map never claims a live feed that does not exist. */
+export const ORETHA_PROGRAMS = [
+  { id: "task-board", label: "Task board", detail: "Assigned work lands on your board" },
+  { id: "mailroom", label: "Mailroom & inbox", detail: "Email triage and task intake" },
+  { id: "dashboard", label: "Dashboard & briefings", detail: "Schedule, money, and today at a glance" },
+  { id: "office", label: "Office & agents", detail: "Your crew works with these tools" },
+  { id: "media", label: "Media & audience", detail: "Video, social, and publishing" },
+  { id: "workflows", label: "Workflows & automations", detail: "Events and actions between tools" },
+  { id: "chat-models", label: "Chat (your model keys)", detail: "Bring your own model to chat" },
+] as const;
+
+export type OrethaProgramId = (typeof ORETHA_PROGRAMS)[number]["id"];
+
+export const CONNECTOR_USED_BY: Record<ConnectorKind, OrethaProgramId[]> = {
+  google: ["dashboard", "workflows"],
+  gmail: ["mailroom", "dashboard"],
+  gcalendar: ["dashboard", "office"],
+  drive: ["office", "workflows"],
+  youtube: ["media"],
+  github: ["task-board", "workflows"],
+  linear: ["task-board"],
+  slack: ["office", "workflows"],
+  discord: ["office", "media"],
+  notion: ["office", "dashboard"],
+  airtable: ["workflows", "dashboard"],
+  email: ["mailroom"],
+  stripe: ["dashboard", "workflows"],
+  hubspot: ["office", "workflows"],
+  salesforce: ["office", "workflows"],
+  shopify: ["dashboard", "workflows"],
+  woocommerce: ["dashboard", "workflows"],
+  wordpress: ["media", "workflows"],
+  x: ["media"],
+  linkedin: ["media"],
+  facebook: ["media"],
+  instagram: ["media"],
+  tiktok: ["media"],
+  zoom: ["office", "dashboard"],
+  calendly: ["office", "dashboard"],
+  quickbooks: ["dashboard", "workflows"],
+  telnyx: ["office", "workflows"],
+  n8n: ["workflows"],
+  zapier: ["workflows"],
+  make: ["workflows"],
+  webhook: ["workflows"],
+  "rest-api": ["workflows"],
+  vercel: ["workflows", "dashboard"],
+  neon: ["workflows", "dashboard"],
+  groq: ["chat-models"],
+  openai: ["chat-models"],
+  anthropic: ["chat-models"],
+  "github-oauth": ["task-board"],
+};
+
+export function connectorUsedBy(kind: string): { id: string; label: string }[] {
+  const ids = CONNECTOR_USED_BY[kind as ConnectorKind] ?? [];
+  return ids
+    .map((id) => ORETHA_PROGRAMS.find((program) => program.id === id))
+    .filter((program): program is (typeof ORETHA_PROGRAMS)[number] => Boolean(program))
+    .map((program) => ({ id: program.id, label: program.label }));
+}
+
 export function connectorEntry(kind: string): ConnectorCatalogEntry | undefined {
   return CONNECTOR_CATALOG.find((connector) => connector.id === kind);
 }

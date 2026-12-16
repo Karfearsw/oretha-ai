@@ -19,6 +19,8 @@ import { Button } from "@/components/ui/Button";
 import { Chip, type ChipTone } from "@/components/ui/Chip";
 import { Sheet } from "@/components/ui/Sheet";
 import { ConnectorIcon } from "./ConnectorIcon";
+import { McpServersSection } from "./McpServersSection";
+import { ORETHA_PROGRAMS } from "@/lib/connectorCatalog";
 
 type ConnectorStatus =
   | "connected"
@@ -70,13 +72,30 @@ interface ConnectorRow {
   setupNeeded?: boolean;
   setupPending?: boolean;
   helpHref?: string;
+  icon?: string;
+  usedBy?: { id: string; label: string }[];
 }
 
+/* Hero icon row: the marks people look for first. Static so the hero
+ * renders before the catalog fetch lands. */
+const HERO_ICONS = [
+  { id: "gmail", name: "Gmail", brandColor: "#ea4335" },
+  { id: "gcalendar", name: "Google Calendar", brandColor: "#4285f4" },
+  { id: "github", name: "GitHub", brandColor: "#f5f5f5" },
+  { id: "slack", name: "Slack", brandColor: "#e01e5a" },
+  { id: "notion", name: "Notion", brandColor: "#f5f5f5" },
+  { id: "stripe", name: "Stripe", brandColor: "#635bff" },
+  { id: "shopify", name: "Shopify", brandColor: "#95bf47" },
+  { id: "youtube", name: "YouTube", brandColor: "#ff0033" },
+] as const;
+
+type ConnectionsTab = "connectors" | "mcp" | "programs";
+
 const GOOGLE_SERVICE_ROWS = [
-  { id: "gmail", label: "Gmail", detail: "Read mail first; sending is optional." },
-  { id: "gcalendar", label: "Google Calendar", detail: "Read calendars first; event changes are optional." },
-  { id: "drive", label: "Google Drive", detail: "Only files Oretha creates or you open with Oretha." },
-  { id: "youtube", label: "YouTube", detail: "Read your channel first; uploads are optional." },
+  { id: "gmail", label: "Gmail", detail: "Read mail first; sending is optional.", brandColor: "#ea4335" },
+  { id: "gcalendar", label: "Google Calendar", detail: "Read calendars first; event changes are optional.", brandColor: "#4285f4" },
+  { id: "drive", label: "Google Drive", detail: "Only files Oretha creates or you open with Oretha.", brandColor: "#34a853" },
+  { id: "youtube", label: "YouTube", detail: "Read your channel first; uploads are optional.", brandColor: "#ff0033" },
 ] as const;
 
 
@@ -89,6 +108,9 @@ const WIZARD_GOALS: {
   detail: string;
   categories: string[];
   recommended: string[];
+  icon: string;
+  iconName: string;
+  brandColor: string;
 }[] = [
   {
     id: "email-calendar",
@@ -96,6 +118,9 @@ const WIZARD_GOALS: {
     detail: "Inbox triage, your schedule, and documents",
     categories: ["Google", "Communication"],
     recommended: ["gmail", "gcalendar", "drive", "google", "email"],
+    icon: "gmail",
+    iconName: "Gmail",
+    brandColor: "#ea4335",
   },
   {
     id: "work",
@@ -103,6 +128,9 @@ const WIZARD_GOALS: {
     detail: "Issues, pull requests, pages, and tables",
     categories: ["Work & code"],
     recommended: ["github", "linear", "notion"],
+    icon: "github",
+    iconName: "GitHub",
+    brandColor: "#f5f5f5",
   },
   {
     id: "talk",
@@ -110,6 +138,9 @@ const WIZARD_GOALS: {
     detail: "Chat, servers, phone numbers, and SMS",
     categories: ["Communication"],
     recommended: ["slack", "discord", "email", "telnyx"],
+    icon: "slack",
+    iconName: "Slack",
+    brandColor: "#e01e5a",
   },
   {
     id: "sell",
@@ -117,6 +148,9 @@ const WIZARD_GOALS: {
     detail: "Store, payments, customers, and deals",
     categories: ["Commerce", "CRM & sales", "Finance"],
     recommended: ["shopify", "stripe", "hubspot"],
+    icon: "shopify",
+    iconName: "Shopify",
+    brandColor: "#95bf47",
   },
   {
     id: "money",
@@ -124,6 +158,9 @@ const WIZARD_GOALS: {
     detail: "Payments, invoices, and accounting",
     categories: ["Finance"],
     recommended: ["stripe", "quickbooks"],
+    icon: "stripe",
+    iconName: "Stripe",
+    brandColor: "#635bff",
   },
   {
     id: "audience",
@@ -131,6 +168,9 @@ const WIZARD_GOALS: {
     detail: "Video and social accounts",
     categories: ["Social & video", "Google"],
     recommended: ["youtube", "x", "instagram", "tiktok"],
+    icon: "youtube",
+    iconName: "YouTube",
+    brandColor: "#ff0033",
   },
   {
     id: "meetings",
@@ -138,6 +178,9 @@ const WIZARD_GOALS: {
     detail: "Calls, recordings, and scheduling links",
     categories: ["Meetings & scheduling", "Google"],
     recommended: ["calendly", "zoom", "gcalendar"],
+    icon: "calendly",
+    iconName: "Calendly",
+    brandColor: "#006bff",
   },
   {
     id: "automate",
@@ -145,6 +188,9 @@ const WIZARD_GOALS: {
     detail: "Send events between Oretha and other tools",
     categories: ["Automation"],
     recommended: ["zapier", "make", "webhook", "n8n"],
+    icon: "zapier",
+    iconName: "Zapier",
+    brandColor: "#ff4f00",
   },
   {
     id: "build",
@@ -152,6 +198,9 @@ const WIZARD_GOALS: {
     detail: "Deploys, databases, and your own model keys",
     categories: ["Data & infrastructure", "AI models", "Work & code"],
     recommended: ["vercel", "groq", "openai", "anthropic"],
+    icon: "vercel",
+    iconName: "Vercel",
+    brandColor: "#f5f5f5",
   },
   {
     id: "everything",
@@ -159,6 +208,9 @@ const WIZARD_GOALS: {
     detail: "All connectors, no filtering",
     categories: [],
     recommended: [],
+    icon: "rest-api",
+    iconName: "REST API",
+    brandColor: "#7c5cff",
   },
 ];
 
@@ -224,6 +276,7 @@ export function ConnectorsSection() {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("All");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [tab, setTab] = useState<ConnectionsTab>("connectors");
   const [banner, setBanner] = useState<string | null>(null);
 
   const [fieldValues, setFieldValues] = useState<Record<string, string>>({});
@@ -542,15 +595,22 @@ export function ConnectorsSection() {
     ];
   }, [connectors, wizardGoal, wizardQuery, wizardShowAll]);
 
-  function openWizard() {
-    setWizardStep(1);
-    setWizardGoalId(null);
+  function openWizard(goalId?: string) {
     setWizardQuery("");
-    setWizardShowAll(false);
     setWizardDoneNote(null);
     setFormError(null);
     setFormNote(null);
     setSelectedId(null);
+    if (goalId) {
+      /* Hero goal tile: land straight on the connector picks. */
+      setWizardGoalId(goalId);
+      setWizardShowAll(goalId === "everything");
+      setWizardStep(2);
+    } else {
+      setWizardStep(1);
+      setWizardGoalId(null);
+      setWizardShowAll(false);
+    }
     setWizardOpen(true);
   }
 
@@ -624,6 +684,12 @@ export function ConnectorsSection() {
                             )
                           }
                           className="h-5 w-5 shrink-0 accent-[#d4a017]"
+                        />
+                        <ConnectorIcon
+                          id={service.id}
+                          name={service.label}
+                          brandColor={service.brandColor}
+                          size={36}
                         />
                         <span className="flex-1">
                           <span className="block text-[13.5px] font-semibold text-cream">
@@ -868,26 +934,119 @@ export function ConnectorsSection() {
   }
 
   return (
-    <section aria-label="Connectors" className="flex flex-col gap-3">
+    <section
+      id="connections"
+      aria-label="Connections"
+      className="flex scroll-mt-24 flex-col gap-3"
+    >
       <div className="flex items-end justify-between gap-3">
         <div>
-          <h2 className="flex items-center gap-2 font-display text-[16px] font-bold text-cream">
-            <Plug size={16} className="text-gold" /> Connectors
+          <h2 className="flex items-center gap-2 font-display text-[18px] font-bold text-cream">
+            <Plug size={18} className="text-gold" aria-hidden /> Connections
           </h2>
           <p className="mt-1 text-[12.5px] leading-snug text-sand">
             {loading
-              ? "Loading connector profiles…"
-              : `${connectedCount} connected · ${connectors.length} profiles. Tap any connector for what it enables, what permission it asks for, and guided setup.`}
+              ? "Loading your connections…"
+              : `Connectors, MCP servers, and the programs they feed — all in one area. ${connectedCount} connected · ${connectors.length} connector profiles.`}
           </p>
         </div>
         <button
           type="button"
           onClick={() => void load()}
-          aria-label="Refresh connectors"
+          aria-label="Refresh connections"
           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/10 bg-elevated text-sand transition hover:text-cream"
         >
           <RefreshCw size={16} />
         </button>
+      </div>
+
+      {/* Wizard hero: the guided flow leads the surface, with the brand
+          marks and goal tiles visible before any scrolling. */}
+      <div className="rounded-[20px] border border-gold/25 bg-elevated p-4 shadow-[inset_0_1px_0_rgba(255,255,255,.06)]">
+        <div
+          className="flex flex-wrap items-center gap-2"
+          aria-label="Popular connectors"
+        >
+          {HERO_ICONS.map((icon) => (
+            <ConnectorIcon
+              key={icon.id}
+              id={icon.id}
+              name={icon.name}
+              brandColor={icon.brandColor}
+              size={44}
+            />
+          ))}
+          <span className="text-[12px] font-semibold text-sand">
+            + {Math.max(connectors.length - HERO_ICONS.length, 30)} more
+          </span>
+        </div>
+        <h3 className="mt-3.5 font-display text-[17px] font-bold text-cream">
+          Connect something
+        </h3>
+        <p className="mt-1 text-[13px] leading-snug text-sand">
+          {!loading && connectedCount === 0
+            ? "Nothing connected yet — pick a goal below and Oretha walks you through it, step by step. One at a time is fine."
+            : "Pick a goal and Oretha walks you through connecting it, step by step — or browse the full catalog below."}
+        </p>
+        <div className="mt-3 grid grid-cols-2 gap-2 min-[600px]:grid-cols-3 min-[1024px]:grid-cols-5">
+          {WIZARD_GOALS.map((goal) => (
+            <button
+              key={goal.id}
+              type="button"
+              disabled={loading}
+              onClick={() => openWizard(goal.id)}
+              className="flex min-h-11 items-center gap-2.5 rounded-[14px] border border-white/10 bg-canvas/60 p-2.5 text-left transition hover:border-gold/40 active:scale-[0.99] disabled:opacity-50"
+            >
+              <ConnectorIcon
+                id={goal.icon}
+                name={goal.iconName}
+                brandColor={goal.brandColor}
+                size={36}
+              />
+              <span className="min-w-0 font-display text-[12.5px] font-bold leading-tight text-cream">
+                {goal.label}
+              </span>
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={() => openWizard()}
+          disabled={loading}
+          className="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-[16px] bg-gradient-to-r from-gold to-violet px-5 py-3 font-display text-[15px] font-bold text-canvas transition hover:opacity-90 active:scale-[0.99] disabled:opacity-50"
+        >
+          <Plug size={17} aria-hidden /> Start the guided wizard
+        </button>
+      </div>
+
+      {/* One-area hub tabs */}
+      <div
+        role="tablist"
+        aria-label="Connections areas"
+        className="grid grid-cols-3 gap-1 rounded-[16px] border border-white/10 bg-elevated p-1"
+      >
+        {(
+          [
+            { id: "connectors", label: "Connectors" },
+            { id: "mcp", label: "MCP servers" },
+            { id: "programs", label: "Programs" },
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === item.id}
+            onClick={() => setTab(item.id)}
+            className={`min-h-11 rounded-[12px] px-2 font-display text-[13.5px] font-bold transition ${
+              tab === item.id
+                ? "bg-gold/15 text-gold"
+                : "text-sand hover:text-cream"
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
       </div>
 
       {banner && (
@@ -908,18 +1067,8 @@ export function ConnectorsSection() {
         </p>
       )}
 
-      <button
-        type="button"
-        onClick={openWizard}
-        disabled={loading}
-        className="flex min-h-12 w-full items-center justify-center gap-2 rounded-[16px] bg-gradient-to-r from-gold to-violet px-5 py-3 font-display text-[15px] font-bold text-canvas transition hover:opacity-90 active:scale-[0.99] disabled:opacity-50"
-      >
-        <Plug size={17} aria-hidden /> Connect something
-      </button>
-      <p className="-mt-1 text-center text-[12px] leading-snug text-sand">
-        Guided, step by step — or browse the full catalog below.
-      </p>
-
+      {tab === "connectors" && (
+        <>
       <h3 className="pt-2 font-display text-[14px] font-bold text-cream">
         Browse all connectors
       </h3>
@@ -958,9 +1107,31 @@ export function ConnectorsSection() {
           <Loader2 size={18} className="mr-2 animate-spin" /> Loading…
         </div>
       ) : visible.length === 0 ? (
-        <p className="rounded-[18px] border border-white/8 bg-elevated p-4 text-[13px] text-sand">
-          No connectors match that search.
-        </p>
+        <div className="rounded-[18px] border border-white/8 bg-elevated p-4">
+          <p className="text-[13px] leading-snug text-sand">
+            No connectors match that search. Not sure what you need? The
+            guided wizard starts from your goal instead of a name.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => openWizard()}
+              className="flex min-h-11 items-center gap-1.5 rounded-full bg-gradient-to-r from-gold to-violet px-4 font-display text-[13px] font-bold text-canvas transition hover:opacity-90"
+            >
+              <Plug size={15} aria-hidden /> Open the wizard
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setQuery("");
+                setCategory("All");
+              }}
+              className="flex min-h-11 items-center rounded-full border border-white/10 px-4 text-[13px] font-semibold text-sand transition hover:text-cream"
+            >
+              Clear search
+            </button>
+          </div>
+        </div>
       ) : (
         grouped.map(([group, rows]) => (
           <div key={group} className="flex flex-col gap-2.5">
@@ -997,12 +1168,90 @@ export function ConnectorsSection() {
                         {authLabel(row)}
                       </span>
                     </span>
+                    {row.usedBy && row.usedBy.length > 0 && (
+                      <span className="mt-1.5 block text-[11px] font-medium text-clay">
+                        Used by {row.usedBy.map((program) => program.label).join(" · ")}
+                      </span>
+                    )}
                   </span>
                 </button>
               ))}
             </div>
           </div>
         ))
+      )}
+        </>
+      )}
+
+      {tab === "mcp" && <McpServersSection />}
+
+      {tab === "programs" && (
+        <div className="flex flex-col gap-3">
+          <p className="text-[13px] leading-snug text-sand">
+            Which part of Oretha each connection feeds. Some feed a program
+            today — GitHub and Linear land on the task board, AgentMail runs
+            the mailroom, model keys answer in chat. The rest are verified
+            and ready for workflows and briefings as those roll out. Tap any
+            connector to open its setup.
+          </p>
+          {loading ? (
+            <div className="flex min-h-32 items-center justify-center rounded-[18px] border border-white/8 bg-elevated text-sand">
+              <Loader2 size={18} className="mr-2 animate-spin" aria-hidden /> Loading…
+            </div>
+          ) : (
+            ORETHA_PROGRAMS.map((program) => {
+              const rows = connectors.filter((row) =>
+                row.usedBy?.some((used) => used.id === program.id),
+              );
+              if (rows.length === 0) return null;
+              const live = rows.filter((row) => row.connected).length;
+              return (
+                <div
+                  key={program.id}
+                  className="rounded-[18px] border border-white/8 bg-elevated p-4"
+                >
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <h3 className="font-display text-[15px] font-bold text-cream">
+                      {program.label}
+                    </h3>
+                    <span className="text-[12px] font-semibold text-sand">
+                      {live} of {rows.length} connected
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[12.5px] leading-snug text-sand">
+                    {program.detail}
+                  </p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {rows.map((row) => (
+                      <button
+                        key={row.id}
+                        type="button"
+                        onClick={() => {
+                          setTab("connectors");
+                          setSelectedId(row.id);
+                        }}
+                        className="flex min-h-11 items-center gap-2 rounded-full border border-white/10 bg-canvas/60 py-1 pl-1 pr-3.5 text-left transition hover:border-gold/40 active:scale-[0.99]"
+                      >
+                        <ConnectorIcon
+                          id={row.icon ?? row.id}
+                          name={row.name}
+                          brandColor={row.brandColor}
+                          size={36}
+                        />
+                        <span className="font-display text-[13px] font-bold text-cream">
+                          {row.name}
+                        </span>
+                        <Chip tone={statusTone(row.status)}>
+                          {statusLabel(row.status)}
+                        </Chip>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
       )}
 
       <Sheet
@@ -1018,7 +1267,7 @@ export function ConnectorsSection() {
                 id={selected.id}
                 name={selected.name}
                 brandColor={selected.brandColor}
-                size={56}
+                size={64}
               />
               <div className="min-w-0 flex-1">
                 <p className="text-[13.5px] leading-snug text-sand">{selected.desc}</p>
@@ -1030,6 +1279,16 @@ export function ConnectorsSection() {
                   <Chip tone="outline">{selected.category}</Chip>
                   <Chip tone="outline">{authLabel(selected)}</Chip>
                 </div>
+                {selected.usedBy && selected.usedBy.length > 0 && (
+                  <p className="mt-2 flex flex-wrap items-center gap-1.5 text-[12px] font-medium text-sand">
+                    Used by
+                    {selected.usedBy.map((program) => (
+                      <Chip key={program.id} tone="violet">
+                        {program.label}
+                      </Chip>
+                    ))}
+                  </p>
+                )}
                 {selected.connected && selected.accountLabel && (
                   <p className="mt-2 break-all text-[12.5px] font-semibold text-cream">
                     {selected.accountLabel}
@@ -1205,6 +1464,12 @@ export function ConnectorsSection() {
                   onClick={() => pickWizardGoal(goal.id)}
                   className="flex min-h-11 items-center gap-3 rounded-[16px] border border-white/8 bg-elevated p-3.5 text-left transition hover:border-gold/40 active:scale-[0.99]"
                 >
+                  <ConnectorIcon
+                    id={goal.icon}
+                    name={goal.iconName}
+                    brandColor={goal.brandColor}
+                    size={44}
+                  />
                   <span className="min-w-0 flex-1">
                     <span className="block font-display text-[14.5px] font-bold text-cream">
                       {goal.label}
@@ -1295,7 +1560,7 @@ export function ConnectorsSection() {
                   id={selected.id}
                   name={selected.name}
                   brandColor={selected.brandColor}
-                  size={56}
+                  size={64}
                 />
                 <div className="min-w-0 flex-1">
                   <p className="font-display text-[16px] font-bold text-cream">
@@ -1310,6 +1575,16 @@ export function ConnectorsSection() {
                     </Chip>
                     <Chip tone="outline">{authLabel(selected)}</Chip>
                   </div>
+                  {selected.usedBy && selected.usedBy.length > 0 && (
+                    <p className="mt-2 flex flex-wrap items-center gap-1.5 text-[12px] font-medium text-sand">
+                      Used by
+                      {selected.usedBy.map((program) => (
+                        <Chip key={program.id} tone="violet">
+                          {program.label}
+                        </Chip>
+                      ))}
+                    </p>
+                  )}
                 </div>
               </div>
               <div className="grid gap-3 min-[600px]:grid-cols-2">
@@ -1397,7 +1672,15 @@ export function ConnectorsSection() {
           {wizardStep === 5 && (
             <div className="mt-3 flex flex-col gap-4">
               <div className="rounded-[16px] border border-complete/30 bg-complete/10 p-4">
-                <p className="flex items-center gap-2 font-display text-[15px] font-bold text-cream">
+                <p className="flex items-center gap-2.5 font-display text-[15px] font-bold text-cream">
+                  {selected && (
+                    <ConnectorIcon
+                      id={selected.icon ?? selected.id}
+                      name={selected.name}
+                      brandColor={selected.brandColor}
+                      size={40}
+                    />
+                  )}
                   <Check size={17} className="text-gold" aria-hidden />
                   {selected
                     ? `${selected.name} is connected`
@@ -1497,7 +1780,7 @@ export function ConnectorsSection() {
                 <Button
                   variant="ghost"
                   size="md"
-                  onClick={openWizard}
+                  onClick={() => openWizard()}
                   className="min-h-11"
                 >
                   Connect another

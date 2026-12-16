@@ -4,9 +4,10 @@
  * dictate.py / cleanup-prompt.md so the free web tool formats exactly
  * like the local engine does.
  *
- * Stage 1 (vocabulary-biased Whisper decode) runs in the local engine;
- * in the browser the transcript comes from the Web Speech API, so this
- * module is what turns that raw transcript into clean text: spoken
+ * Stage 1 (vocabulary-biased Whisper decode) runs server-side via
+ * /api/koloqua/transcribe when signed in; the Web Speech API is only
+ * the signed-out fallback. This module turns the raw transcript into
+ * clean text: spoken
  * commands, filler removal, vocabulary/casing repairs. Pure functions,
  * no I/O — unit-checked against the evaluation test cases.
  */
