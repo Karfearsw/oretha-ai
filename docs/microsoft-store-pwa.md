@@ -1,7 +1,6 @@
 # Microsoft Store readiness — Oretha PWA
 
-Status as of Dec 12, 2026. The code side is done on branch
-`feature/pwa-store`; everything below marked **Owner** needs the
+Status as of Dec 16, 2026. The code side is merged and live; everything below marked **Owner** needs the
 owner (accounts, identity, screenshots, submission). Nothing here
 has been submitted.
 
