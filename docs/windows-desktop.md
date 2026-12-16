@@ -1,7 +1,7 @@
 # Oretha AI for Windows — desktop app
 
-Status: scaffold built on `feature/tauri-desktop`. **Nothing is
-downloadable yet.** The landing page correctly says "Coming soon"
+Status: scaffold + Pilot companion merged to main (Dec 2026). **Nothing is
+downloadable yet** — Rust not yet compiled/verified on real Windows, no signed release. The landing page correctly says "Coming soon"
 until a signed release is actually published — flip that button only
 then.
 

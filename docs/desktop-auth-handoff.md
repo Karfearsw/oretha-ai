@@ -1,10 +1,9 @@
 # Desktop auth handoff — contract for the Tauri app (step 7)
 
-Status: web/server side built on `feature/passkey-handoff`. The desktop
-app does not exist yet; this document is the exact contract it plugs
-into, so step 7 needs no guesswork. Nothing here is live until the
-branch merges, the fork syncs (production deploys from
-`oceanluxe/oretha-ai`), and the DB migration runs — see "Going live".
+Status: web/server side merged and deployed (Dec 2026); migrations
+apply automatically on deploy. The desktop app scaffold exists;
+this document is the exact contract it plugs into. Signed-in
+end-to-end exchange still needs device verification.
 
 ## Why this exists
 
