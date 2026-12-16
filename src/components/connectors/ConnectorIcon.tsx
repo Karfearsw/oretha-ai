@@ -1,17 +1,57 @@
 "use client";
 
 /* Inline connector brand marks. Simplified, recognizable glyphs drawn
- * locally — no hotlinked logos that can expire or track the user. */
+ * locally — no hotlinked logos that can expire or track the user.
+ *
+ * Tile backgrounds are chosen per brand so the glyph stays unmistakable
+ * at card size in both themes (owner audit, Dec 16 2026): multi-colour
+ * marks (Google, Gmail, Drive, Slack, Airtable) sit on white like the
+ * real logos instead of muddying into a brand-colour tile, white glyphs
+ * never sit on a pale tile (TikTok cyan, Shopify green, AgentMail
+ * gold), and every tile carries a mid-grey edge so it reads on light
+ * cards as well as dark glass. */
 
-const DARK_TILE = new Set([
-  "github",
-  "notion",
-  "x",
-  "vercel",
-  "github-oauth",
-  "webhook",
-  "rest-api",
-]);
+const TILE_BG: Record<string, string> = {
+  // Multi-colour marks on white, like the real logos.
+  google: "linear-gradient(145deg,#ffffff,#eef1f6)",
+  gmail: "linear-gradient(145deg,#ffffff,#eef1f6)",
+  gcalendar: "linear-gradient(145deg,#ffffff,#eef1f6)",
+  drive: "linear-gradient(145deg,#ffffff,#eef1f6)",
+  slack: "linear-gradient(145deg,#ffffff,#eef1f6)",
+  airtable: "linear-gradient(145deg,#ffffff,#eef1f6)",
+  linear: "linear-gradient(145deg,#ffffff,#e8eaf6)",
+  // Dark tiles for white / neon glyphs.
+  github: "linear-gradient(145deg,#2a2a2e,#0a0a0c)",
+  "github-oauth": "linear-gradient(145deg,#2a2a2e,#0a0a0c)",
+  notion: "linear-gradient(145deg,#2a2a2e,#0a0a0c)",
+  x: "linear-gradient(145deg,#2a2a2e,#0a0a0c)",
+  vercel: "linear-gradient(145deg,#2a2a2e,#0a0a0c)",
+  webhook: "linear-gradient(145deg,#2a2a2e,#0a0a0c)",
+  "rest-api": "linear-gradient(145deg,#2a2a2e,#14101f)",
+  tiktok: "linear-gradient(145deg,#1c1c22,#0a0a0c)",
+  email: "linear-gradient(145deg,#2a2110,#141007)",
+  // Deepened brand tiles where the catalog colour is too pale for a
+  // white glyph (contrast checked against #fff).
+  shopify: "linear-gradient(145deg,#55883a,#466f2e)",
+  hubspot: "linear-gradient(145deg,#d94f30,#c2431f)",
+  neon: "linear-gradient(145deg,#00e599,#00c47f)",
+  telnyx: "linear-gradient(145deg,#008a63,#006e4e)",
+  salesforce: "linear-gradient(145deg,#0077b6,#005f92)",
+  zoom: "linear-gradient(145deg,#1a6fd4,#145aa8)",
+  zapier: "linear-gradient(145deg,#e04400,#bf3a00)",
+  quickbooks: "linear-gradient(145deg,#1f7a14,#17600f)",
+  groq: "linear-gradient(145deg,#d93a1e,#b92e14)",
+  anthropic: "linear-gradient(145deg,#c05f3c,#a34e2f)",
+  openai: "linear-gradient(145deg,#0b7a5f,#08634d)",
+  n8n: "linear-gradient(145deg,#d63a5f,#b92c4d)",
+  // MCP server marks.
+  "mcp-filesystem": "linear-gradient(145deg,#d4a017,#b8860b)",
+  "mcp-postgres": "linear-gradient(145deg,#336791,#274e6e)",
+  "mcp-browser": "linear-gradient(145deg,#7c5cff,#5f3fe0)",
+  "mcp-memory": "linear-gradient(145deg,#e1306c,#b81f52)",
+  "mcp-fetch": "linear-gradient(145deg,#0a8a7a,#06685c)",
+  "mcp-custom": "linear-gradient(145deg,#2a2a2e,#14101f)",
+};
 
 function Glyph({ id }: { id: string }) {
   switch (id) {
@@ -231,8 +271,53 @@ function Glyph({ id }: { id: string }) {
       );
     case "anthropic":
       return <path fill="#fff" d="m24 8 13 32h-7l-2-6H20l-2 6h-7Zm0 13-2.5 7h5Z" />;
+    /* MCP server marks (catalog in src/lib/mcpCatalog.ts). Servers that
+     * wrap a known brand reuse that brand's glyph id instead. */
+    case "mcp-filesystem":
+      return (
+        <>
+          <path fill="#241a02" d="M8 14a4 4 0 0 1 4-4h8l4 5h12a4 4 0 0 1 4 4v3H8Z" opacity=".55" />
+          <path fill="#241a02" d="m6 24 3-4h33l-4 16a4 4 0 0 1-4 3H11a4 4 0 0 1-4-5Z" />
+        </>
+      );
+    case "mcp-postgres":
+      return (
+        <>
+          <ellipse cx="24" cy="15" rx="13" ry="6" fill="#fff" />
+          <path fill="#fff" d="M11 15v18c0 3.3 5.8 6 13 6s13-2.7 13-6V15c0 3.3-5.8 6-13 6s-13-2.7-13-6Z" opacity=".8" />
+          <path fill="#336791" d="M11 24c0 3.3 5.8 6 13 6s13-2.7 13-6v3c0 3.3-5.8 6-13 6s-13-2.7-13-6Z" />
+        </>
+      );
+    case "mcp-browser":
+      return (
+        <>
+          <circle cx="24" cy="24" r="16" fill="none" stroke="#fff" strokeWidth="3.5" />
+          <ellipse cx="24" cy="24" rx="7" ry="16" fill="none" stroke="#fff" strokeWidth="3" />
+          <path stroke="#fff" strokeWidth="3" d="M9 19h30M9 29h30" />
+        </>
+      );
+    case "mcp-memory":
+      return (
+        <>
+          <path fill="#fff" d="M24 13c-3-3-8-4-13-4v30c5 0 10 1 13 4 3-3 8-4 13-4V9c-5 0-10 1-13 4Z" />
+          <path stroke="#e1306c" strokeWidth="3" d="M24 13v30" />
+        </>
+      );
+    case "mcp-fetch":
+      return (
+        <>
+          <path fill="none" stroke="#fff" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" d="M24 8v22m0 0 9-9m-9 9-9-9" />
+          <path fill="none" stroke="#fff" strokeWidth="4" strokeLinecap="round" d="M10 38h28" />
+        </>
+      );
+    case "mcp-custom":
+      return (
+        <text x="24" y="33" textAnchor="middle" fontSize="22" fontWeight="700" fill="#d4a017">
+          {"</>"}
+        </text>
+      );
     default:
-      return <circle cx="24" cy="24" r="12" fill="#fff" />;
+      return null;
   }
 }
 
@@ -240,30 +325,52 @@ export function ConnectorIcon({
   id,
   name,
   brandColor,
-  size = 44,
+  size = 48,
 }: {
   id: string;
   name: string;
   brandColor: string;
   size?: number;
 }) {
-  const dark = DARK_TILE.has(id);
+  const glyph = Glyph({ id });
+  const known = glyph !== null;
   return (
     <span
       aria-hidden="true"
-      className="inline-flex shrink-0 items-center justify-center overflow-hidden rounded-[14px] border border-white/10 shadow-[inset_0_1px_0_rgba(255,255,255,.18)]"
+      className="inline-flex shrink-0 items-center justify-center overflow-hidden rounded-[14px]"
       style={{
         width: size,
         height: size,
-        background: dark
-          ? "linear-gradient(145deg,#242424,#0a0a0c)"
-          : `linear-gradient(145deg, ${brandColor}, ${brandColor}cc)`,
+        background:
+          TILE_BG[id] ??
+          `linear-gradient(145deg, ${brandColor}, ${brandColor}cc)`,
+        /* Mid-grey edge + soft shadow: the tile reads on light cards
+         * and dark glass alike. */
+        border: "1px solid rgba(128,128,140,.45)",
+        boxShadow:
+          "inset 0 1px 0 rgba(255,255,255,.25), 0 2px 8px rgba(0,0,0,.28)",
       }}
       title={name}
     >
-      <svg viewBox="0 0 48 48" width={size} height={size} role="img" aria-label={`${name} logo`}>
-        <Glyph id={id} />
-      </svg>
+      {known ? (
+        <svg
+          viewBox="0 0 48 48"
+          width={Math.round(size * 0.88)}
+          height={Math.round(size * 0.88)}
+          role="img"
+          aria-label={`${name} logo`}
+        >
+          {glyph}
+        </svg>
+      ) : (
+        /* Unknown id: a bold initial letter, never a blank circle. */
+        <span
+          className="font-display font-bold text-white"
+          style={{ fontSize: Math.round(size * 0.44), lineHeight: 1 }}
+        >
+          {(name.trim().charAt(0) || "?").toUpperCase()}
+        </span>
+      )}
     </span>
   );
 }

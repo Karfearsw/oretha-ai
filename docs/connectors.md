@@ -1,8 +1,15 @@
 # Oretha connectors
 
-Connectors live in **Profile → Connectors**. Every catalog entry has an
-inline brand mark, a profile (category, what it enables, permission asked,
-guided setup), and an honest status:
+Connectors live in **Profile → Connections** (jump card at the top of
+Profile, or scroll to the Connections area). One hub, three tabs:
+**Connectors** (the 38 profiles), **MCP servers** (tool servers you can
+save a setup for), and **Programs** (which part of Oretha each connection
+feeds — task board, mailroom, dashboard, office, media, workflows, chat
+models). Every catalog entry has an inline brand mark (drawn locally, no
+hotlinked logos; multi-colour marks sit on white tiles, white glyphs
+never sit on pale tiles, so marks read at card size in light and dark
+themes), a profile (category, what it enables, permission asked, guided
+setup, used-by programs), and an honest status:
 
 - **Connected** — credentials were verified live, or a Google grant exists
   with the relevant scope.
@@ -16,16 +23,61 @@ guided setup), and an honest status:
 
 Nothing is shown as Connected from catalog data alone.
 
-The primary flow is the **Connect something** wizard (Profile →
-Connectors): pick a plain-language goal → pick a connector (search
+The primary flow is the **Connect something** wizard, which leads the
+Connections surface as a hero: brand-icon row, plain-language goal tiles
+(each with its brand mark — tapping one lands on the connector picks),
+and a Start button. Steps: pick a goal → pick a connector (search
 covers all 38 profiles; recommended ones for the goal sort first) →
-review what it enables and the permission asked → connect (Google
-sign-in, API-key form with live validation, webhook creation, or the
-mailroom) → live test and done, with connect-another. The full
-search/filter catalog stays browsable below the wizard entry, and
-disconnect/health/detail flows live there unchanged. Wizard and
-catalog share the same connect controls and API, so validation and
-honest states are identical in both.
+review what it enables, the permission asked, and the programs it feeds
+→ connect (Google sign-in, API-key form with live validation, webhook
+creation, or the mailroom) → live test and done, with connect-another.
+The full search/filter catalog stays browsable in the Connectors tab
+below the hero, and disconnect/health/detail flows live there
+unchanged. Wizard and catalog share the same connect controls and API,
+so validation and honest states are identical in both. With nothing
+connected, the hero says so and guides into the wizard; a search with
+no matches offers the wizard and a clear-search reset.
+
+Signed out, the landing page's Inside-your-account section carries a
+**Connect your tools** preview card: real brand marks from this same
+catalog (count read from the catalog, not hardcoded), the wizard
+described in plain language, and a Rolling out badge. Connectors
+themselves stay a signed-in surface.
+
+## MCP servers
+
+The **MCP servers** tab lists known MCP tool servers (Filesystem,
+GitHub, Slack, Postgres, Browser, Memory, Fetch, Google Drive) with
+brand marks, what each enables, and setup steps. Status is honest:
+
+- **Available via config** — you can save the server's setup now: name,
+  command (or web address), arguments, and env keys. Env values are
+  AES-256-GCM-encrypted at rest with the connector scheme and are never
+  returned to the browser — only key names are shown back.
+- **Coming soon** — profile only (Browser needs the computer companion;
+  Drive MCP adds nothing over the Google connector today).
+- **Saved · not running yet** — Oretha does not run MCP servers yet, so
+  a saved setup is never shown as Connected. Check status records that
+  plainly instead of faking a pass; it becomes a real check when the
+  MCP runtime rolls out.
+
+People can also add their own server (any command or https address)
+through the same form. Catalog data: `src/lib/mcpCatalog.ts`; storage:
+`src/lib/mcpServers.ts` + `McpServer` table (migration
+`20261216120000_mcp_servers`, applied by the self-migrating build);
+API: `/api/connectors/mcp` (GET catalog + saved, POST save, PUT honest
+health stub, DELETE remove). Pre-migration, the tab still lists the
+catalog with a Setup finishing note.
+
+## Programs (used by)
+
+`CONNECTOR_USED_BY` in `src/lib/connectorCatalog.ts` maps every profile
+to the Oretha programs it feeds; the catalog API returns it as `usedBy`
+plus an explicit `icon` id on all 38 profiles. Some feeds are live
+today (GitHub/Linear → task board sync, AgentMail → mailroom, model
+keys → chat); the Programs tab says the rest are verified and ready
+for workflows/briefings as those roll out — it never claims a live
+feed that does not exist.
 
 If a deploy's database migration has not landed yet, the catalog
 still lists all 38 profiles with a **Setup finishing** status and a
