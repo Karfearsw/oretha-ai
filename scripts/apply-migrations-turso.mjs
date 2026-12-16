@@ -5,15 +5,21 @@
  * them as applied afterwards.
  *
  * Usage: node scripts/apply-migrations-turso.mjs <libsql-url> <authToken>
+ *    or: DATABASE_URL=libsql://… DATABASE_AUTH_TOKEN=… \
+ *          node scripts/apply-migrations-turso.mjs
+ * The env form is what the build uses (scripts/migrate-if-configured.mjs)
+ * so the token never appears in process arguments.
  */
 import { createClient } from "@libsql/client";
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 
-const [url, authToken] = process.argv.slice(2);
+const [urlArg, tokenArg] = process.argv.slice(2);
+const url = urlArg || process.env.DATABASE_URL;
+const authToken = tokenArg || process.env.DATABASE_AUTH_TOKEN;
 if (!url || !authToken) {
-  console.error("usage: node scripts/apply-migrations-turso.mjs <url> <token>");
+  console.error("usage: node scripts/apply-migrations-turso.mjs <url> <token>  (or set DATABASE_URL + DATABASE_AUTH_TOKEN)");
   process.exit(1);
 }
 

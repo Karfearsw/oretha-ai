@@ -1,4 +1,8 @@
 import { NextResponse } from "next/server";
+import {
+  isMissingSchemaError,
+  setupFinishingResponse,
+} from "@/lib/setupState";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
 import { LEAD_STATUSES, cleanText, dollarsToCents } from "@/lib/museDashboard";
@@ -56,6 +60,7 @@ export async function POST(req: Request) {
       },
     });
   } catch (err) {
+    if (isMissingSchemaError(err)) return setupFinishingResponse();
     console.error("muse dashboard lead create failed:", err);
     return NextResponse.json({ error: "Couldn't add that lead." }, { status: 500 });
   }

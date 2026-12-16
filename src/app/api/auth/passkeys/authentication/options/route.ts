@@ -1,4 +1,8 @@
 import { NextResponse } from "next/server";
+import {
+  isMissingSchemaError,
+  setupFinishingResponse,
+} from "@/lib/setupState";
 import { generateAuthenticationOptions } from "@simplewebauthn/server";
 import { createChallenge, getRpConfig } from "@/lib/passkeys";
 
@@ -20,6 +24,7 @@ export async function POST(req: Request) {
     });
     return NextResponse.json({ options });
   } catch (err) {
+    if (isMissingSchemaError(err)) return setupFinishingResponse();
     console.error(
       "passkey authentication options failed:",
       err instanceof Error ? err.message : "unknown error",

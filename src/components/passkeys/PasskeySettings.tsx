@@ -55,8 +55,12 @@ export function PasskeySettings() {
     try {
       setRows(await listPasskeys());
       setLoadError(null);
-    } catch {
-      setLoadError("Couldn't load your passkeys. Pull to retry in a moment.");
+    } catch (err) {
+      setLoadError(
+        err instanceof Error && err.message
+          ? err.message
+          : "Couldn't load your passkeys. Pull to retry in a moment.",
+      );
     }
   }, []);
 
